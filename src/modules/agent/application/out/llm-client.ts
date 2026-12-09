@@ -4,22 +4,21 @@ export abstract class LlmClient {
   abstract generateResponse<T>(prompt: LLMRequest<T>): Promise<LLMResponse<T>>;
 }
 
-export type LLMFileType = "audio" | "image";
+export type LLMFileType = "audio" | "image" | "text";
+export type ContentType = {
+  fileType: LLMFileType;
+  data: string;
+  mimeType: string;
+};
 
 export type LLMRequest<T> = {
   systemPrompt: string;
-  userPrompt: string;
-  fileType?: LLMFileType;
-  contentFile?: string;
-  mineType?: string;
+  content?: ContentType[];
   structuredOutput?: z.ZodType<T>;
 };
 
 export type LLMResponse<T> = {
   success: boolean;
-  text: string;
-  fileType?: LLMFileType;
-  contentFile?: string;
-  mineType?: string;
-  structuredOutput?: T;
+  content?: ContentType[];
+  structuredOutput?: T | null;
 };

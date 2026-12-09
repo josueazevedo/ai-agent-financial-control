@@ -1,15 +1,18 @@
 import { ChatOpenAI } from "@langchain/openai";
 import {
   LlmClient,
+  type ContentType,
   type LLMRequest,
   type LLMResponse,
 } from "../../../application/out/llm-client.ts";
 import type { ModelConfig } from "../../../../../infrastructure/llm-client/config.ts";
 import {
+  BaseMessage,
   createAgent,
   HumanMessage,
   providerStrategy,
   SystemMessage,
+  type ContentBlock,
 } from "langchain";
 
 export class OpenRouterClient extends LlmClient {
@@ -33,6 +36,7 @@ export class OpenRouterClient extends LlmClient {
       modelKwargs: {
         models: this.modelConfig.models,
         provider: this.modelConfig.provider,
+        modalities: ["text", "image"],
       },
     });
   }
@@ -48,26 +52,102 @@ export class OpenRouterClient extends LlmClient {
       });
       const messages = [
         new SystemMessage(prompt.systemPrompt),
-        new HumanMessage(prompt.userPrompt),
+        this.createUserMessage(prompt),
       ];
-      const response = await agent.invoke({ messages });
-      const lastMessage = response.messages[response.messages.length - 1];
+      const { messages: responseMessages, structuredResponse } =
+        (await agent.invoke({
+          messages,
+        })) as { messages: BaseMessage[]; structuredResponse?: T | null };
 
-      return {
-        success: true,
-        text: lastMessage.text,
-      };
+      const lastMessage = responseMessages[responseMessages.length - 1];
+
+      if (!lastMessage) {
+        throw new Error("O agente não retornou uma mensagem.");
+      }
+
+      return this.processResponse<T>(lastMessage, structuredResponse || null);
     } catch (error) {
       console.error("Error generating response:", error);
       return {
         success: false,
-        text: "Tivemos um problema ao processar, por favor tente novamente.",
+        content: [
+          {
+            fileType: "text",
+            data: "Tivemos um problema ao processar, por favor tente novamente.",
+            mimeType: "text/plain",
+          },
+        ],
       };
     }
+  }
+
+  createUserMessage<T>(prompt: LLMRequest<T>): HumanMessage {
+    const content: ContentBlock[] = [];
+
+    prompt.content?.forEach((item) => {
+      if (item.fileType === "text") {
+        content.push({
+          type: "text",
+          text: item.data,
+        });
+      }
+
+      if (item.fileType === "image") {
+        content.push({
+          type: "image_url",
+          image_url: {
+            url: `data:${item.mimeType};base64,${item.data}`,
+          },
+        });
+      }
+
+      if (item.fileType === "audio") {
+        content.push({
+          type: "input_audio",
+          input_audio: {
+            data: item.data,
+            format: item.mimeType?.includes("wav") ? "wav" : "mp3",
+          },
+        });
+      }
+    });
+
+    return new HumanMessage({
+      content,
+    });
+  }
+
+  processResponse<T>(
+    message: BaseMessage,
+    structuredOutput?: T | null,
+  ): LLMResponse<T> {
+    const blocks = message.contentBlocks || [];
+    const content: ContentType[] = [];
+    blocks.forEach((block) => {
+      if (block.type === "text") {
+        content.push({
+          fileType: "text",
+          data: block.text,
+          mimeType: "text/plain",
+        });
+      }
+
+      if (block.type === "image") {
+        content.push({
+          fileType: "image",
+          data:
+            (block.data instanceof Buffer
+              ? block.data.toString("base64")
+              : String(block.data)) ?? "",
+          mimeType: block.mimeType ?? "image/png",
+        });
+      }
+    });
 
     return {
       success: true,
-      text: "response text",
+      content,
+      structuredOutput: structuredOutput,
     };
   }
 }
