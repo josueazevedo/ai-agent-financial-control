@@ -1,0 +1,163 @@
+import { jest } from "@jest/globals";
+import { financeGraph } from "../../../src/infrastructure/langgraph/graph/financeGraph.ts";
+import { extractExpenseSchema, mockCategories } from "../../../src/infrastructure/langgraph/prompts/extractExpense.ts";
+import { IntentSchema } from "../../../src/infrastructure/langgraph/prompts/identifyIntent.ts";
+import type { LlmClient, LLMRequest, LLMResponse } from "../../../src/modules/agent/application/out/llm-client.ts";
+import type { MessageSender } from "../../../src/modules/agent/application/out/message-sender.ts";
+import { Message, type ContentType } from "../../../src/modules/agent/domain/entities/message.ts";
+
+const chatId = "123";
+const authorizedUser = "josueazevedo";
+const retryMessage = "Opa! Não conseguimos concluir sua solicitação desta vez. Que tal tentar novamente? 😊";
+
+const modelFailures = [
+    { name: "reports failure", respond: async () => ({ success: false }) },
+    { name: "returns no structured result", respond: async () => ({ success: true, structuredOutput: null }) },
+    { name: "rejects the request", respond: async () => { throw new Error("model failed"); } },
+];
+
+describe("financeGraph", () => {
+    const generateResponse = jest.fn<(request: LLMRequest<unknown>) => Promise<LLMResponse<unknown>>>();
+    const execute = jest.fn<MessageSender["execute"]>();
+
+    beforeEach(() => {
+        generateResponse.mockReset();
+        execute.mockReset().mockResolvedValue(undefined);
+    });
+
+    function runGraph(user = authorizedUser, content: ContentType[] = [{ fileType: "text", data: "Almoço 25,50" }]) {
+        const graph = financeGraph({ generateResponse } as LlmClient, { execute });
+        return graph.invoke({
+            chatId,
+            messages: [Message.createUserMessage(chatId, user, content)],
+            datetime: "Mon Jun 15 2026",
+        });
+    }
+
+    function expectReply(data: string) {
+        const message = Message.createAssistantMessage(chatId, [{ fileType: "text", mimeType: "text/plain", data }]);
+        expect(execute.mock.calls).toEqual([[message]]);
+        return message;
+    }
+
+    it("classifies a new expense, extracts the items and delivers the answer to the chat", async () => {
+        const text = "Almoço R$ 25,50 no Pix e ônibus R$ 12 em dinheiro";
+        const expenses = [
+            { categoryId: 1, categoryName: "Alimentação", amount: 25.5, date: "2026-06-15", description: "Almoço", paymentMethod: "Pix" },
+            { categoryId: 2, categoryName: "Transporte", amount: 12, date: "2026-06-15", description: "Ônibus", paymentMethod: "Dinheiro" },
+        ];
+        const expenseMessage = "Identifiquei duas despesas, no total de R$ 37,50.";
+        let classificationPrompt: string | undefined;
+        generateResponse
+            .mockImplementationOnce(async ({ message }) => {
+                classificationPrompt = message.content?.[0].data;
+                return { success: true, structuredOutput: { intent: "new_expense" } };
+            })
+            .mockResolvedValueOnce({ success: true, structuredOutput: { success: true, expenses, message: expenseMessage } });
+
+        const result = await runGraph(authorizedUser, [{ fileType: "text", data: text }]);
+
+        expect(generateResponse.mock.calls.map(([request]) => request.structuredOutput)).toEqual([
+            IntentSchema, extractExpenseSchema,
+        ]);
+        expect(JSON.parse(classificationPrompt!)).toMatchObject({ question: text });
+        const [extractionRequest] = generateResponse.mock.calls[1];
+        expect(JSON.parse(extractionRequest.systemPrompt)).toMatchObject({ categories: mockCategories });
+        expect(JSON.parse(extractionRequest.message.content![0].data!)).toMatchObject({
+            context: { username: authorizedUser, currentDate: "Mon Jun 15 2026", timezone: "America/Fortaleza" },
+            userMessage: expect.stringContaining(text),
+        });
+        expect(result).toMatchObject({
+            isAuthenticated: true,
+            username: authorizedUser,
+            intent: "new_expense",
+            expenseExtracted: true,
+            actionSuccess: true,
+            expenses,
+            expenseMessage,
+        });
+        expect(result.messages.at(-1)).toEqual(expectReply(expenseMessage));
+    });
+
+    it("forwards an image without a caption and delivers the model's feedback when it finds no expense", async () => {
+        const image: ContentType = { fileType: "image", mimeType: "image/jpeg", data: "AQID" };
+        const message = "Não encontrei uma despesa na imagem.";
+        generateResponse
+            .mockResolvedValueOnce({ success: true, structuredOutput: { intent: "new_expense" } })
+            .mockResolvedValueOnce({ success: true, structuredOutput: { success: false, expenses: [], message } });
+
+        const result = await runGraph(authorizedUser, [image]);
+
+        expect(generateResponse.mock.calls.map(([request]) => request.message.content)).toEqual([[image], [image]]);
+        expect(result).toMatchObject({ expenseExtracted: false, expenses: [], expenseMessage: message });
+        expect(result.messages.at(-1)).toEqual(expectReply(message));
+    });
+
+    it.each(["visitante", ""])("sends the access denial for username %j without contacting the model", async (user) => {
+        const result = await runGraph(user);
+
+        expect(generateResponse).not.toHaveBeenCalled();
+        expect(result.isAuthenticated).toBe(false);
+        expect(result.error).toBe("Você não tem permissão para acessar este recurso.");
+        expect(result.messages).toEqual([expect.objectContaining({ role: "user", user }), expectReply(result.error!)]);
+    });
+
+    it("exits the expense flow for a financial query", async () => {
+        generateResponse.mockResolvedValueOnce({ success: true, structuredOutput: { intent: "data_query" } });
+
+        const result = await runGraph();
+
+        expect(result.intent).toBe("data_query");
+        expect(generateResponse).toHaveBeenCalledTimes(1);
+        expect(execute).not.toHaveBeenCalled();
+    });
+
+    it("asks the user to review the input when the intent is unknown", async () => {
+        generateResponse.mockResolvedValueOnce({ success: true, structuredOutput: { intent: "unknown" } });
+        const message = "Não foi possível identificar a despesa com as informações enviadas. Você pode revisar os dados e tentar novamente.";
+
+        const result = await runGraph();
+
+        expect(result).toMatchObject({ intent: "unknown", error: message });
+        expect(generateResponse).toHaveBeenCalledTimes(1);
+        expect(result.messages.at(-1)).toEqual(expectReply(message));
+    });
+
+    it.each(modelFailures)("sends a retry message when classification $name", async ({ respond }) => {
+        generateResponse.mockImplementationOnce(respond);
+
+        const result = await runGraph();
+
+        expect(generateResponse).toHaveBeenCalledTimes(1);
+        expect(result.error).toBe(retryMessage);
+        expect(result.messages.at(-1)).toEqual(expectReply(retryMessage));
+    });
+
+    it.each(modelFailures)("sends a retry message when extraction $name", async ({ respond }) => {
+        generateResponse
+            .mockResolvedValueOnce({ success: true, structuredOutput: { intent: "new_expense" } })
+            .mockImplementationOnce(respond);
+
+        const result = await runGraph();
+
+        expect(generateResponse).toHaveBeenCalledTimes(2);
+        expect(result.expenseExtracted).toBeUndefined();
+        expect(result.error).toBe(retryMessage);
+        expect(result.messages.at(-1)).toEqual(expectReply(retryMessage));
+    });
+
+    it("records the failure when the answer cannot be delivered", async () => {
+        execute.mockRejectedValueOnce(new Error("Telegram failed"));
+
+        const result = await runGraph("visitante");
+
+        expect(execute).toHaveBeenCalledTimes(1);
+        expect(result.actionSuccess).toBeUndefined();
+        expect(result.error).toBe(retryMessage);
+        expect(result.messages.at(-1)).toMatchObject({
+            chatId,
+            role: "assistant",
+            content: [{ fileType: "text", mimeType: "text/plain", data: retryMessage }],
+        });
+    });
+});

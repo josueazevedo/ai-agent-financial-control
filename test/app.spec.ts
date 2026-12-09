@@ -1,28 +1,25 @@
 import { createApp } from "../src/app.ts";
 
 describe("API", () => {
-    it("returns the health status", async () => {
-        const app = createApp();
-        try {
-            const address = await app.listen({ host: "127.0.0.1", port: 0 });
-            const response = await fetch(`${address}/health`);
+    let app: ReturnType<typeof createApp>;
 
-            expect(response.status).toBe(200);
-            await expect(response.json()).resolves.toEqual({ status: "ok" });
-        } finally {
-            await app.close();
-        }
+    beforeEach(() => {
+        app = createApp();
+        app.log.level = "silent";
+    });
+
+    afterEach(() => app.close());
+
+    it("returns the health status", async () => {
+        const response = await app.inject({ method: "GET", url: "/health" });
+
+        expect(response.statusCode).toBe(200);
+        expect(response.json()).toEqual({ status: "ok" });
     });
 
     it("returns 404 for an unknown route", async () => {
-        const app = createApp();
-        try {
-            const address = await app.listen({ host: "127.0.0.1", port: 0 });
-            const response = await fetch(`${address}/unknown`);
+        const response = await app.inject({ method: "GET", url: "/unknown" });
 
-            expect(response.status).toBe(404);
-        } finally {
-            await app.close();
-        }
+        expect(response.statusCode).toBe(404);
     });
 });

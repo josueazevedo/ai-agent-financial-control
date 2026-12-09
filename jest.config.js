@@ -1,9 +1,11 @@
 /** @type {import('jest').Config} */
 export default {
     testEnvironment: "node",
-    roots: ["<rootDir>/test"],
+    roots: ["<rootDir>/src", "<rootDir>/test"],
     testMatch: ["**/*.spec.ts"],
+    extensionsToTreatAsEsm: [".ts"],
+    collectCoverageFrom: ["src/**/*.ts"],
     transform: {
-        "^.+\\.ts$": ["@swc/jest", { jsc: { parser: { syntax: "typescript" }, target: "es2022" }, module: { type: "commonjs" } }],
+        "^.+\\.ts$": ["@swc/jest", { jsc: { parser: { syntax: "typescript" }, target: "es2022" } }],
     },
 };

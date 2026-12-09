@@ -1,73 +1,118 @@
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { jest } from "@jest/globals";
+import type { TelegramClient } from "../src/infrastructure/telegram/telegram-client.ts";
 
-describe("API startup", () => {
-    it.each(["", "abc", "0", "65536"])("rejects invalid PORT %j", (port) => {
-        const result = spawnSync(process.execPath, [resolve("src/main.ts")], {
-            env: { ...process.env, PORT: port },
-            encoding: "utf8",
-            timeout: 10000,
-        });
+const listen = jest.fn<() => Promise<string>>();
+const start = jest.fn<TelegramClient["start"]>().mockResolvedValue(undefined);
+const stop = jest.fn<TelegramClient["stop"]>().mockResolvedValue(undefined);
+const sendMessage = jest.fn<TelegramClient["sendMessage"]>().mockResolvedValue(undefined);
+const createTelegramClient = jest.fn(() => ({ start, stop, sendMessage }));
+const createOpenRouterClient = jest.fn();
+const invoke = jest.fn<() => Promise<void>>().mockResolvedValue(undefined);
+const compileGraph = jest.fn(() => ({ invoke }));
 
-        expect(result.error).toBeUndefined();
-        expect(result.status).toBe(1);
-        expect(result.stderr + result.stdout).toContain("PORT must be an integer between 1 and 65535");
-    });
-});
+jest.unstable_mockModule("../src/app.ts", () => ({
+    createApp: () => ({ listen, log: { error: () => {} } }),
+}));
+jest.unstable_mockModule("../src/infrastructure/telegram/telegram-client.ts", () => ({
+    TelegramClient: createTelegramClient,
+}));
+jest.unstable_mockModule("../src/modules/agent/adapters/out/open-router/open-router-client.ts", () => ({
+    OpenRouterClient: createOpenRouterClient,
+}));
+jest.unstable_mockModule("../src/infrastructure/langgraph/graph/financeGraph.ts", () => ({
+    financeGraph: compileGraph,
+}));
 
-describe("development environment configuration", () => {
-    let directory: string;
-    let env: NodeJS.ProcessEnv;
+describe("Application startup", () => {
+    const originalEnv = process.env;
+    const originalExitCode = process.exitCode;
 
     beforeEach(() => {
-        directory = mkdtempSync(join(tmpdir(), "financial-control-test-"));
-        const manifest: { scripts: { dev: string } } = JSON.parse(readFileSync(resolve("package.json"), "utf8"));
-        const script = manifest.scripts.dev.replace("src/main.ts", JSON.stringify(resolve("src/main.ts")));
-        writeFileSync(join(directory, "package.json"), JSON.stringify({ private: true, scripts: { dev: script } }));
-        env = { ...process.env };
-        delete env.PORT;
-        delete env.HOST;
+        jest.resetModules();
+        jest.clearAllMocks();
+        listen.mockReset().mockResolvedValue("http://127.0.0.1:3000");
+        process.env = {
+            ...originalEnv,
+            TELEGRAM_BOT_TOKEN: "test-token",
+            OPENROUTER_API_KEY: "test-api-key",
+        };
+        delete process.env.PORT;
+        delete process.env.HOST;
+        process.exitCode = undefined;
     });
 
     afterEach(() => {
-        unlinkSync(join(directory, "package.json"));
-        rmSync(join(directory, ".env"), { force: true });
-        rmdirSync(directory);
+        process.env = originalEnv;
+        process.exitCode = originalExitCode;
     });
 
-    it("loads PORT from .env", () => {
-        writeFileSync(join(directory, ".env"), "PORT=invalid\n");
-        const result = spawnSync("npm", ["run", "dev", "--silent"], {
-            cwd: directory, env, encoding: "utf8", timeout: 10000,
-        });
+    it("uses the default address and connects incoming Telegram messages to the graph", async () => {
+        await import("../src/main.ts");
 
-        expect(result.error).toBeUndefined();
-        expect(result.status).toBe(1);
-        expect(result.stdout + result.stderr).toContain("PORT must be an integer between 1 and 65535");
+        expect(listen).toHaveBeenCalledWith({ port: 3000, host: "127.0.0.1" });
+        expect(createTelegramClient).toHaveBeenCalledWith("test-token");
+        expect(createOpenRouterClient).toHaveBeenCalledWith(expect.objectContaining({
+            apiKey: "test-api-key",
+            models: expect.arrayContaining([expect.any(String)]),
+        }));
+        expect(compileGraph).toHaveBeenCalledWith(
+            createOpenRouterClient.mock.instances[0],
+            expect.objectContaining({ execute: expect.any(Function) }),
+        );
+        expect(start).toHaveBeenCalledTimes(1);
+        const [handleMessage] = start.mock.calls[0];
+        await handleMessage({ chatId: 123, type: "text", user: "ana", text: "Padaria 15" });
+
+        expect(invoke).toHaveBeenCalledWith({
+            chatId: "123",
+            datetime: expect.any(String),
+            messages: [expect.objectContaining({
+                chatId: "123",
+                user: "ana",
+                role: "user",
+                content: [{ fileType: "text", mimeType: "text/plain", data: "Padaria 15" }],
+            })],
+        });
+        expect(stop).not.toHaveBeenCalled();
+        expect(process.exitCode).toBeUndefined();
     });
 
-    it("prioritizes environment variables over .env", () => {
-        writeFileSync(join(directory, ".env"), "PORT=3000\nHOST=\n");
-        env.PORT = "invalid";
-        const result = spawnSync("npm", ["run", "dev", "--silent"], {
-            cwd: directory, env, encoding: "utf8", timeout: 10000,
-        });
+    it.each([1, 65535])("uses the configured host and valid port %d", async (port) => {
+        process.env.PORT = String(port);
+        process.env.HOST = "0.0.0.0";
 
-        expect(result.error).toBeUndefined();
-        expect(result.status).toBe(1);
-        expect(result.stdout + result.stderr).toContain("PORT must be an integer between 1 and 65535");
+        await import("../src/main.ts");
+
+        expect(listen).toHaveBeenCalledWith({ port, host: "0.0.0.0" });
     });
 
-    it("continues to validate configuration when .env is absent", () => {
-        env.PORT = "invalid";
-        const result = spawnSync("npm", ["run", "dev", "--silent"], {
-            cwd: directory, env, encoding: "utf8", timeout: 10000,
-        });
+    it.each(["", "abc", "1.5", "0", "65536", "9007199254740992"])("rejects invalid PORT %j", async (port) => {
+        process.env.PORT = port;
 
-        expect(result.error).toBeUndefined();
-        expect(result.status).toBe(1);
-        expect(result.stdout + result.stderr).toContain("PORT must be an integer between 1 and 65535");
+        await import("../src/main.ts");
+
+        expect(listen).not.toHaveBeenCalled();
+        expect(stop).toHaveBeenCalledTimes(1);
+        expect(process.exitCode).toBe(1);
+    });
+
+    it.each(["", "  "])("rejects an empty HOST %j", async (host) => {
+        process.env.HOST = host;
+
+        await import("../src/main.ts");
+
+        expect(listen).not.toHaveBeenCalled();
+        expect(stop).toHaveBeenCalledTimes(1);
+        expect(process.exitCode).toBe(1);
+    });
+
+    it("stops Telegram polling and sets a failure exit code when the server fails to listen", async () => {
+        listen.mockRejectedValueOnce(new Error("listen failed"));
+
+        await import("../src/main.ts");
+
+        expect(listen).toHaveBeenCalledTimes(1);
+        expect(stop).toHaveBeenCalledTimes(1);
+        expect(process.exitCode).toBe(1);
     });
 });

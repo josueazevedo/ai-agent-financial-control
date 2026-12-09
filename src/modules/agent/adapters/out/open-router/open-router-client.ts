@@ -1,7 +1,6 @@
 import { ChatOpenAI } from "@langchain/openai";
 import {
   LlmClient,
-  type ContentType,
   type LLMRequest,
   type LLMResponse,
 } from "../../../application/out/llm-client.ts";
@@ -14,6 +13,7 @@ import {
   SystemMessage,
   type ContentBlock,
 } from "langchain";
+import { Message, type ContentType } from "../../../domain/entities/message.ts";
 
 export class OpenRouterClient extends LlmClient {
   private llmClient: ChatOpenAI;
@@ -36,7 +36,7 @@ export class OpenRouterClient extends LlmClient {
       modelKwargs: {
         models: this.modelConfig.models,
         provider: this.modelConfig.provider,
-        modalities: ["text", "image"],
+        // modalities: ["text", "image"],
       },
     });
   }
@@ -70,13 +70,13 @@ export class OpenRouterClient extends LlmClient {
       console.error("Error generating response:", error);
       return {
         success: false,
-        content: [
+        message: Message.createAssistantMessage(null, [
           {
             fileType: "text",
             data: "Tivemos um problema ao processar, por favor tente novamente.",
             mimeType: "text/plain",
           },
-        ],
+        ]),
       };
     }
   }
@@ -84,7 +84,7 @@ export class OpenRouterClient extends LlmClient {
   createUserMessage<T>(prompt: LLMRequest<T>): HumanMessage {
     const content: ContentBlock[] = [];
 
-    prompt.content?.forEach((item) => {
+    prompt.message.content?.forEach((item) => {
       if (item.fileType === "text") {
         content.push({
           type: "text",
@@ -144,9 +144,11 @@ export class OpenRouterClient extends LlmClient {
       }
     });
 
+    const messageAi = Message.createAssistantMessage(null, content);
+
     return {
       success: true,
-      content,
+      message: messageAi,
       structuredOutput: structuredOutput,
     };
   }
