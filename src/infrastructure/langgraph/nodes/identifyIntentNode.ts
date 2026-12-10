@@ -9,7 +9,6 @@ import {
 
 export function createIdentifyIntentNode(llmClient: LlmClient) {
   return async (state: GraphState): Promise<Partial<GraphState>> => {
-    console.log(`🔍 Identifying intent...`);
     const input = state.messages.at(-1)!;
 
     const textInput =
@@ -31,12 +30,10 @@ export function createIdentifyIntentNode(llmClient: LlmClient) {
       });
 
       if (!result.success || !result.structuredOutput) {
-        console.log(`⚠️  Intent identification failed`);
         return stopGraphExecution(state);
       }
 
       const intentData = result.structuredOutput;
-      console.log(`✅ Intent identified: ${intentData.intent}`);
 
       const stop = stopGraphExecution(
         state,
