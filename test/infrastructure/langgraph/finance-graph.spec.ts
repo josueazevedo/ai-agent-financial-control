@@ -2,12 +2,31 @@ import { jest } from "@jest/globals";
 import { financeGraph } from "../../../src/infrastructure/langgraph/graph/financeGraph.ts";
 import { extractExpenseSchema, mockCategories } from "../../../src/infrastructure/langgraph/prompts/extractExpense.ts";
 import { IntentSchema } from "../../../src/infrastructure/langgraph/prompts/identifyIntent.ts";
+import type { CategoryRepository } from "../../../src/modules/agent/application/out/category-repository.ts";
+import type { ExpenseRepository } from "../../../src/modules/agent/application/out/expense-repository.ts";
 import type { LlmClient, LLMRequest, LLMResponse } from "../../../src/modules/agent/application/out/llm-client.ts";
 import type { MessageSender } from "../../../src/modules/agent/application/out/message-sender.ts";
+import type { UserRecord, UserRepository } from "../../../src/modules/agent/application/out/user-repository.ts";
 import { Message, type ContentType } from "../../../src/modules/agent/domain/entities/message.ts";
 
 const chatId = "123";
 const authorizedUser = "josueazevedo";
+const registeredUser: UserRecord = {
+    id: 1,
+    name: "Josue Azevedo",
+    username: authorizedUser,
+    chatId,
+    status: "ATIVO",
+    createdAt: new Date("2026-01-01T00:00:00.000Z"),
+    updatedAt: new Date("2026-01-01T00:00:00.000Z"),
+};
+const memberUser: UserRecord = {
+    ...registeredUser,
+    id: 2,
+    name: "Ana",
+    username: "ana",
+    chatId: "456",
+};
 const retryMessage = "Opa! Não conseguimos concluir sua solicitação desta vez. Que tal tentar novamente? 😊";
 
 const modelFailures = [
@@ -19,14 +38,38 @@ const modelFailures = [
 describe("financeGraph", () => {
     const generateResponse = jest.fn<(request: LLMRequest<unknown>) => Promise<LLMResponse<unknown>>>();
     const execute = jest.fn<MessageSender["execute"]>();
+    const userRepository = {
+        findByUsername: jest.fn<UserRepository["findByUsername"]>(),
+        findAll: jest.fn<UserRepository["findAll"]>(),
+        updateChatId: jest.fn<UserRepository["updateChatId"]>(),
+    } as unknown as UserRepository;
+    const categoryRepository = {
+        findAll: jest.fn<CategoryRepository["findAll"]>(),
+    } as unknown as CategoryRepository;
+    const expenseRepository = {
+        createMany: jest.fn<ExpenseRepository["createMany"]>(),
+    } as unknown as ExpenseRepository;
 
     beforeEach(() => {
         generateResponse.mockReset();
         execute.mockReset().mockResolvedValue(undefined);
+        userRepository.findByUsername
+            .mockReset()
+            .mockImplementation(async (username) => username === authorizedUser ? registeredUser : null);
+        userRepository.findAll.mockReset().mockResolvedValue([registeredUser, memberUser]);
+        userRepository.updateChatId.mockReset().mockResolvedValue(registeredUser);
+        categoryRepository.findAll.mockReset().mockResolvedValue(mockCategories);
+        expenseRepository.createMany.mockReset().mockImplementation(async (_userId, expenses) => expenses.length);
     });
 
     function runGraph(user = authorizedUser, content: ContentType[] = [{ fileType: "text", data: "Almoço 25,50" }]) {
-        const graph = financeGraph({ generateResponse } as LlmClient, { execute });
+        const graph = financeGraph(
+            { generateResponse } as LlmClient,
+            { execute },
+            userRepository,
+            categoryRepository,
+            expenseRepository,
+        );
         return graph.invoke({
             chatId,
             messages: [Message.createUserMessage(chatId, user, content)],
@@ -41,10 +84,10 @@ describe("financeGraph", () => {
     }
 
     it("classifies a new expense, extracts the items and delivers the answer to the chat", async () => {
-        const text = "Almoço R$ 25,50 no Pix e ônibus R$ 12 em dinheiro";
+        const text = "Almoço R$ 25,50 no cartão de crédito e ônibus R$ 12 em dinheiro";
         const expenses = [
-            { categoryId: 1, categoryName: "Alimentação", amount: 25.5, date: "2026-06-15", description: "Almoço", paymentMethod: "Pix" },
-            { categoryId: 2, categoryName: "Transporte", amount: 12, date: "2026-06-15", description: "Ônibus", paymentMethod: "Dinheiro" },
+            { categoryId: 1, categoryName: "Alimentação", amount: 25.5, date: "2026-06-15", description: "Almoço", paymentMethod: "CARTAO_CREDITO" },
+            { categoryId: 2, categoryName: "Transporte", amount: 12, date: "2026-06-15", description: "Ônibus", paymentMethod: "DINHEIRO" },
         ];
         const expenseMessage = "Identifiquei duas despesas, no total de R$ 37,50.";
         let classificationPrompt: string | undefined;
@@ -53,7 +96,7 @@ describe("financeGraph", () => {
                 classificationPrompt = message.content?.[0].data;
                 return { success: true, structuredOutput: { intent: "new_expense" } };
             })
-            .mockResolvedValueOnce({ success: true, structuredOutput: { success: true, expenses, message: expenseMessage } });
+            .mockResolvedValueOnce({ success: true, structuredOutput: { success: true, expenses, message: expenseMessage, membersMessage: "" } });
 
         const result = await runGraph(authorizedUser, [{ fileType: "text", data: text }]);
 
@@ -76,7 +119,29 @@ describe("financeGraph", () => {
             expenses,
             expenseMessage,
         });
+        expect(expenseRepository.createMany).toHaveBeenCalledWith(registeredUser.id, expenses);
+        expect(categoryRepository.findAll).toHaveBeenCalledTimes(1);
+        expect(userRepository.updateChatId).toHaveBeenCalledWith(registeredUser.id, chatId);
         expect(result.messages.at(-1)).toEqual(expectReply(expenseMessage));
+    });
+
+    it("sends a separate notification when the model provides a members message", async () => {
+        const expenses = [
+            { categoryId: 1, categoryName: "Alimentação", amount: 25.5, date: "2026-06-15", description: "Almoço", paymentMethod: "CARTAO_CREDITO" },
+        ];
+        const expenseMessage = "Despesa registrada.";
+        const membersMessage = "Ana registrou um almoço de R$ 25,50.";
+        generateResponse
+            .mockResolvedValueOnce({ success: true, structuredOutput: { intent: "new_expense" } })
+            .mockResolvedValueOnce({ success: true, structuredOutput: { success: true, expenses, message: expenseMessage, membersMessage } });
+
+        const result = await runGraph();
+
+        expect(result.membersMessage).toBe(membersMessage);
+        expect(execute.mock.calls).toEqual([
+            [Message.createAssistantMessage(chatId, [{ fileType: "text", mimeType: "text/plain", data: expenseMessage }])],
+            [Message.createSystemMessage(memberUser.chatId, [{ fileType: "text", mimeType: "text/plain", data: membersMessage }])],
+        ]);
     });
 
     it("forwards an image without a caption and delivers the model's feedback when it finds no expense", async () => {
@@ -84,7 +149,7 @@ describe("financeGraph", () => {
         const message = "Não encontrei uma despesa na imagem.";
         generateResponse
             .mockResolvedValueOnce({ success: true, structuredOutput: { intent: "new_expense" } })
-            .mockResolvedValueOnce({ success: true, structuredOutput: { success: false, expenses: [], message } });
+            .mockResolvedValueOnce({ success: true, structuredOutput: { success: false, expenses: [], message, membersMessage: "" } });
 
         const result = await runGraph(authorizedUser, [image]);
 
@@ -100,6 +165,17 @@ describe("financeGraph", () => {
         expect(result.isAuthenticated).toBe(false);
         expect(result.error).toBe("Você não tem permissão para acessar este recurso.");
         expect(result.messages).toEqual([expect.objectContaining({ role: "user", user }), expectReply(result.error!)]);
+    });
+
+    it("rejects a registered user whose status is inactive", async () => {
+        userRepository.findByUsername.mockResolvedValueOnce({ ...registeredUser, status: "INATIVO" });
+
+        const result = await runGraph();
+
+        expect(generateResponse).not.toHaveBeenCalled();
+        expect(result.isAuthenticated).toBe(false);
+        expect(result.error).toBe("Você não tem permissão para acessar este recurso.");
+        expect(userRepository.updateChatId).not.toHaveBeenCalled();
     });
 
     it("exits the expense flow for a financial query", async () => {
@@ -146,13 +222,41 @@ describe("financeGraph", () => {
         expect(result.messages.at(-1)).toEqual(expectReply(retryMessage));
     });
 
+    it("sends a retry message when categories cannot be loaded", async () => {
+        categoryRepository.findAll.mockRejectedValueOnce(new Error("database unavailable"));
+        generateResponse.mockResolvedValueOnce({ success: true, structuredOutput: { intent: "new_expense" } });
+
+        const result = await runGraph();
+
+        expect(generateResponse).toHaveBeenCalledTimes(1);
+        expect(expenseRepository.createMany).not.toHaveBeenCalled();
+        expect(result.error).toBe(retryMessage);
+        expect(result.messages.at(-1)).toEqual(expectReply(retryMessage));
+    });
+
+    it("sends a retry message when expenses cannot be persisted", async () => {
+        const expenses = [
+            { categoryId: 1, categoryName: "Alimentação", amount: 25.5, date: "2026-06-15", description: "Almoço", paymentMethod: "DINHEIRO" },
+        ];
+        generateResponse
+            .mockResolvedValueOnce({ success: true, structuredOutput: { intent: "new_expense" } })
+            .mockResolvedValueOnce({ success: true, structuredOutput: { success: true, expenses, message: "Despesa registrada.", membersMessage: "" } });
+        expenseRepository.createMany.mockRejectedValueOnce(new Error("database unavailable"));
+
+        const result = await runGraph();
+
+        expect(expenseRepository.createMany).toHaveBeenCalledWith(registeredUser.id, expenses);
+        expect(result.error).toBe(retryMessage);
+        expect(result.messages.at(-1)).toEqual(expectReply(retryMessage));
+    });
+
     it("records the failure when the answer cannot be delivered", async () => {
         execute.mockRejectedValueOnce(new Error("Telegram failed"));
 
         const result = await runGraph("visitante");
 
         expect(execute).toHaveBeenCalledTimes(1);
-        expect(result.actionSuccess).toBeUndefined();
+        expect(result.actionSuccess).toBe(false);
         expect(result.error).toBe(retryMessage);
         expect(result.messages.at(-1)).toMatchObject({
             chatId,

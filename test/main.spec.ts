@@ -9,6 +9,7 @@ const createTelegramClient = jest.fn(() => ({ start, stop, sendMessage }));
 const createOpenRouterClient = jest.fn();
 const invoke = jest.fn<() => Promise<void>>().mockResolvedValue(undefined);
 const compileGraph = jest.fn(() => ({ invoke }));
+const prisma = {};
 
 jest.unstable_mockModule("../src/app.ts", () => ({
     createApp: () => ({ listen, log: { error: () => {} } }),
@@ -19,6 +20,7 @@ jest.unstable_mockModule("../src/infrastructure/telegram/telegram-client.ts", ()
 jest.unstable_mockModule("../src/modules/agent/adapters/out/open-router/open-router-client.ts", () => ({
     OpenRouterClient: createOpenRouterClient,
 }));
+jest.unstable_mockModule("../src/infrastructure/database/prisma-client.ts", () => ({ prisma }));
 jest.unstable_mockModule("../src/infrastructure/langgraph/graph/financeGraph.ts", () => ({
     financeGraph: compileGraph,
 }));
@@ -46,8 +48,21 @@ describe("Application startup", () => {
         process.exitCode = originalExitCode;
     });
 
+    async function launchApplication() {
+        const application = await import("../src/main.ts");
+        await application.startApplication();
+    }
+
+    it("exports the compiled graph without starting the services on import", async () => {
+        const application = await import("../src/main.ts");
+
+        expect(application.graph).toBeDefined();
+        expect(start).not.toHaveBeenCalled();
+        expect(listen).not.toHaveBeenCalled();
+    });
+
     it("uses the default address and connects incoming Telegram messages to the graph", async () => {
-        await import("../src/main.ts");
+        await launchApplication();
 
         expect(listen).toHaveBeenCalledWith({ port: 3000, host: "127.0.0.1" });
         expect(createTelegramClient).toHaveBeenCalledWith("test-token");
@@ -58,6 +73,9 @@ describe("Application startup", () => {
         expect(compileGraph).toHaveBeenCalledWith(
             createOpenRouterClient.mock.instances[0],
             expect.objectContaining({ execute: expect.any(Function) }),
+            expect.objectContaining({ prisma }),
+            expect.objectContaining({ prisma }),
+            expect.objectContaining({ prisma }),
         );
         expect(start).toHaveBeenCalledTimes(1);
         const [handleMessage] = start.mock.calls[0];
@@ -65,6 +83,7 @@ describe("Application startup", () => {
 
         expect(invoke).toHaveBeenCalledWith({
             chatId: "123",
+            username: "ana",
             datetime: expect.any(String),
             messages: [expect.objectContaining({
                 chatId: "123",
@@ -81,7 +100,7 @@ describe("Application startup", () => {
         process.env.PORT = String(port);
         process.env.HOST = "0.0.0.0";
 
-        await import("../src/main.ts");
+        await launchApplication();
 
         expect(listen).toHaveBeenCalledWith({ port, host: "0.0.0.0" });
     });
@@ -89,7 +108,7 @@ describe("Application startup", () => {
     it.each(["", "abc", "1.5", "0", "65536", "9007199254740992"])("rejects invalid PORT %j", async (port) => {
         process.env.PORT = port;
 
-        await import("../src/main.ts");
+        await launchApplication();
 
         expect(listen).not.toHaveBeenCalled();
         expect(stop).toHaveBeenCalledTimes(1);
@@ -99,7 +118,7 @@ describe("Application startup", () => {
     it.each(["", "  "])("rejects an empty HOST %j", async (host) => {
         process.env.HOST = host;
 
-        await import("../src/main.ts");
+        await launchApplication();
 
         expect(listen).not.toHaveBeenCalled();
         expect(stop).toHaveBeenCalledTimes(1);
@@ -109,7 +128,7 @@ describe("Application startup", () => {
     it("stops Telegram polling and sets a failure exit code when the server fails to listen", async () => {
         listen.mockRejectedValueOnce(new Error("listen failed"));
 
-        await import("../src/main.ts");
+        await launchApplication();
 
         expect(listen).toHaveBeenCalledTimes(1);
         expect(stop).toHaveBeenCalledTimes(1);

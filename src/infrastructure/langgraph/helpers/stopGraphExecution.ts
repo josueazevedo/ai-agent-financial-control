@@ -19,5 +19,6 @@ export function stopGraphExecution(
   return {
     messages: [...state.messages, assistanteMessage],
     error,
+    actionSuccess: false,
   };
 }

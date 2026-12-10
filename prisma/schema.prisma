@@ -1,0 +1,64 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+enum UserStatus {
+  ATIVO
+  INATIVO
+}
+
+enum PaymentMethod {
+  NAO_ESPECIFICADA
+  DINHEIRO
+  CARTAO_CREDITO
+  CARTAO_DEBITO
+  PIX
+  VALE_REFEICAO
+}
+
+model User {
+  id        Int        @id @default(autoincrement())
+  name      String
+  username  String?    @unique
+  chatId    String
+  status    UserStatus @default(ATIVO)
+  createdAt DateTime   @default(now()) @map("created_at")
+  updatedAt DateTime   @updatedAt @map("updated_at")
+  expenses  Expense[]
+
+  @@index([chatId])
+  @@map("users")
+}
+
+model Category {
+  id        Int       @id @default(autoincrement())
+  name      String    @unique
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+  expenses  Expense[]
+
+  @@map("categories")
+}
+
+model Expense {
+  id            Int           @id @default(autoincrement())
+  userId        Int
+  categoryId    Int
+  amountInCents BigInt        @map("amount")
+  date          String
+  description   String
+  paymentMethod PaymentMethod
+  createdAt     DateTime      @default(now()) @map("created_at")
+  updatedAt     DateTime      @updatedAt @map("updated_at")
+  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category      Category      @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+
+  @@index([userId, date])
+  @@index([categoryId])
+  @@map("expenses")
+}

@@ -25,6 +25,7 @@ describe("LanggraphExecutor", () => {
         await expect(executor.execute(message)).resolves.toBeUndefined();
         expect(invoke).toHaveBeenCalledWith({
             chatId: "123",
+            username: "ana",
             messages: [message],
             datetime: "Mon Jun 15 2026",
         });

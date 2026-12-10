@@ -1,7 +1,7 @@
 {
   "node_version": "24",
   "graphs": {
-    "medical_appointments": "./src/graph/factory.ts:graph"
+    "ai-financial-control": "./src/main.ts:graph"
   },
   "env": ".env"
 }

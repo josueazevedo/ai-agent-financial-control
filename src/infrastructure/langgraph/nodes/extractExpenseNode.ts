@@ -1,4 +1,5 @@
 import type { LlmClient } from "../../../modules/agent/application/out/llm-client.ts";
+import type { CategoryRepository } from "../../../modules/agent/application/out/category-repository.ts";
 import {
   Message,
   type ContentType,
@@ -9,12 +10,15 @@ import {
   extractExpenseSchema,
   getSystemPrompt,
   getUserPromptTemplate,
-  mockCategories,
 } from "../prompts/extractExpense.ts";
+import type { ExpenseRepository } from "../../../modules/agent/application/out/expense-repository.ts";
 
-export function createExtractExpenseNode(llmClient: LlmClient) {
+export function createExtractExpenseNode(
+  llmClient: LlmClient,
+  categoryRepository: CategoryRepository,
+  expenseRepository: ExpenseRepository,
+) {
   return async (state: GraphState): Promise<Partial<GraphState>> => {
-    console.log("Extracting expenses...");
     const input = state.messages.at(-1)!;
 
     const textInput =
@@ -22,7 +26,8 @@ export function createExtractExpenseNode(llmClient: LlmClient) {
     const textData = textInput !== -1 ? input.content?.[textInput]?.data : "";
 
     try {
-      const systemPrompt = getSystemPrompt(mockCategories);
+      const categories = await categoryRepository.findAll();
+      const systemPrompt = getSystemPrompt(categories);
       const userPrompt = getUserPromptTemplate(
         textData ?? "",
         state.username!,
@@ -40,15 +45,14 @@ export function createExtractExpenseNode(llmClient: LlmClient) {
       });
 
       if (!result.success || !result.structuredOutput) {
-        console.log(`⚠️  Expense extraction failed`);
         return stopGraphExecution(state);
       }
 
       const expenseData = result.structuredOutput;
-
-      console.log(`✅ Expense extracted: `, expenseData.expenses.length);
-      console.log(`Expense message: `, expenseData.message);
-      console.log(`Expenses: `, expenseData.expenses);
+      await expenseRepository.createMany(
+        Number(state.userId!),
+        expenseData.expenses,
+      );
 
       const messageContent: ContentType = {
         fileType: "text",
@@ -64,6 +68,7 @@ export function createExtractExpenseNode(llmClient: LlmClient) {
         expenseExtracted: expenseData.success,
         expenses: expenseData.expenses,
         expenseMessage: expenseData.message,
+        membersMessage: expenseData.membersMessage,
         actionSuccess: true,
       };
     } catch (error) {

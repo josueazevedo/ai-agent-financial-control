@@ -1,8 +1,8 @@
 import type { Message } from "../../../domain/entities/message.ts";
-import { MessageSender } from "../../../../agent/application/out/message-sender.ts";
+import { MessageSender } from "../../../application/out/message-sender.ts";
 import type { TelegramClient } from "../../../../../infrastructure/telegram/telegram-client.ts";
 
-export class TelegramMessageSender extends MessageSender {
+export class TelegramSendMessage extends MessageSender {
   private client: TelegramClient;
 
   constructor(client: TelegramClient) {

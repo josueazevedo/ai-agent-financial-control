@@ -46,6 +46,14 @@ curl http://127.0.0.1:3000/health
 
 O endpoint retorna `{"status":"ok"}`. Por enquanto, a API não expõe processamento de mensagens.
 
+## Banco de dados
+
+O Prisma está configurado para usar SQLite em `prisma/dev.db`. `DATABASE_URL` pode ser ajustada no `.env`; o exemplo já aponta para esse arquivo. O schema contém `users`, `categories` e `expenses`, com status e métodos de pagamento enumerados e relações entre tabelas. A coluna `expenses.amount` armazena centavos como inteiro para manter a precisão; os contratos recebem o valor decimal com até duas casas.
+
+Os contratos ficam em `src/modules/agent/application/out` e os adaptadores Prisma em `src/modules/agent/adapters/out/prisma`. `username` é opcional e único; `chatId` não é único, e a busca por chat retorna todos os usuários associados, permitindo conversas compartilhadas. O client fica disponível em `src/infrastructure/database/prisma-client.ts`.
+
+Use `npm run prisma:migrate -- --name init` para criar e aplicar a migration inicial e `npm run prisma:seed` para popular as oito categorias com os IDs usados pela extração. `npm run dev`, `npm run build` e `npm test` geram o Prisma Client automaticamente. O grafo usa os repositórios para autenticação, leitura de categorias e persistência de despesas; consultas financeiras ainda não foram implementadas.
+
 ```bash
 npm test
 npm run build

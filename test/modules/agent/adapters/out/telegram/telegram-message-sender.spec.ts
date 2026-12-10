@@ -1,11 +1,11 @@
 import { jest } from "@jest/globals";
-import { TelegramMessageSender } from "../../../../../../src/modules/agent/adapters/out/telegram/telegram-message-sender.ts";
+import { TelegramSendMessage } from "../../../../../../src/modules/agent/adapters/out/telegram/telegram-send-message.ts";
 import { Message } from "../../../../../../src/modules/agent/domain/entities/message.ts";
 import type { TelegramClient } from "../../../../../../src/infrastructure/telegram/telegram-client.ts";
 
-describe("TelegramMessageSender", () => {
+describe("TelegramSendMessage", () => {
     const sendMessage = jest.fn<TelegramClient["sendMessage"]>();
-    const sender = new TelegramMessageSender({ sendMessage } as unknown as TelegramClient);
+    const sender = new TelegramSendMessage({ sendMessage } as unknown as TelegramClient);
 
     beforeEach(() => {
         sendMessage.mockReset().mockResolvedValue(undefined);

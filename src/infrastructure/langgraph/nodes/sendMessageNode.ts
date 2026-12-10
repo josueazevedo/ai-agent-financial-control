@@ -2,7 +2,7 @@ import type { MessageSender } from "../../../modules/agent/application/out/messa
 import type { GraphState } from "../graph/financeGraph.ts";
 import { stopGraphExecution } from "../helpers/stopGraphExecution.ts";
 
-export function createMessageSenderNode(messageSender: MessageSender) {
+export function createSendMessageNode(messageSender: MessageSender) {
   return async (state: GraphState): Promise<Partial<GraphState>> => {
     try {
       const input = state.messages.at(-1)!;

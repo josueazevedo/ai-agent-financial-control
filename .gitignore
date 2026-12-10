@@ -3,3 +3,11 @@ dist/
 .env
 .env.*
 !.env.example
+prisma/dev.db
+prisma/dev.db-journal
+prisma/dev.db-shm
+prisma/dev.db-wal
+src/generated/prisma/
+graphify-out/
+# LangGraph API
+.langgraph_api

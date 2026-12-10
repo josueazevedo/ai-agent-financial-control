@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { PAYMENT_METHODS } from "../../../modules/agent/domain/value-object/payment-method.ts";
 
 export const extractExpenseSchema = z.object({
   success: z
@@ -15,15 +16,15 @@ export const extractExpenseSchema = z.object({
       amount: z.number().positive().describe("Valor da despesa"),
       date: z.string().date().describe("Data da despesa"),
       description: z.string().min(1).describe("Descrição da despesa"),
-      paymentMethod: z
-        .string()
-        .min(1)
-        .describe(
-          "Mensagem amigável e contextual informando ao usuário o resultado da extração das despesas",
-        ),
+      paymentMethod: z.enum(PAYMENT_METHODS).describe("Forma de pagamento da despesa"),
     }),
   ),
   message: z.string().describe("Mensagem resumida sobre as despesas extraídas"),
+  membersMessage: z
+    .string()
+    .describe(
+      "Crie uma nova mensagem de notificação, independente da mensagem enviada a quem cadastrou a despesa.",
+    ),
 });
 
 export type ExtractExpenseData = z.infer<typeof extractExpenseSchema>;
@@ -53,6 +54,11 @@ export const getSystemPrompt = (categories: { id: number; name: string }[]) => {
         "Não invente valores, datas, formas de pagamento ou outras informações.",
         "Não considere valores mencionados em exemplos hipotéticos como despesas reais.",
         "Sempre avalie o contexto completo da mensagem antes de extrair qualquer despesa.",
+        "Gere descrições claras, informativas e contextualizadas para cada despesa extraída.",
+        "Não se limite a repetir apenas o nome ou a categoria da despesa. Elabore uma frase curta que explique o que foi gasto, utilizando as informações disponíveis na mensagem.",
+        "Sempre que possível, inclua na descrição o tipo de gasto, sua finalidade, o estabelecimento, o produto ou serviço correspondente.",
+        "Quando a mensagem apresentar poucas informações, enriqueça a descrição linguisticamente, sem presumir ou inventar detalhes que não foram mencionados.",
+        "Prefira descrições que permitam compreender o gasto mesmo sem consultar a mensagem original.",
       ],
       categorization: [
         "Selecione a categoria mais adequada considerando a descrição e o contexto da despesa.",
@@ -69,7 +75,7 @@ export const getSystemPrompt = (categories: { id: number; name: string }[]) => {
         "Normalize datas para o formato YYYY-MM-DD.",
         "Interprete expressões como hoje, ontem e anteontem considerando a data atual fornecida.",
         "Utilize a data atual quando nenhuma data for informada.",
-        "Quando a forma de pagamento não for informada, utilize 'não especificada'.",
+      "Quando a forma de pagamento não for informada, utilize 'NAO_ESPECIFICADA'.",
         "Crie uma descrição objetiva com base nas informações disponíveis, sem adicionar fatos não mencionados.",
         "Normalize a forma de pagamento para os valores fornecidos na lista de métodos de pagamento.",
       ],
@@ -101,14 +107,19 @@ export const getSystemPrompt = (categories: { id: number; name: string }[]) => {
       "Se nenhuma despesa for identificada, informe isso de maneira educada e incentive o usuário a enviar seus gastos.",
       "Não faça perguntas ao usuário sobre as despesas.",
     ],
-    categories,
-    paymentMethods: [
-      "NAO_ESPECIFICADA",
-      "DINHEIRO",
-      "CARTAO_CREDITO",
-      "CARTAO_DEBITO",
-      "VALE_REFEICAO",
+    membersMessage: [
+      "Gere uma mensagem informativa que será enviada aos demais membros da família para notificá-los sobre uma nova despesa cadastrada por outro integrante",
+      "Informar de maneira natural e descontraída que uma nova despesa foi registrada",
+      "Identificar quem realizou o cadastro, utilizando o nome da pessoa quando disponível",
+      "Destacar brevemente a descrição da despesa e seu respectivo valor",
+      "Informar a categoria da despesa quando disponível",
+      "Utilizar um tom leve, claro e informativo, como uma mensagem entre familiares",
+      "Utilizar emojis com moderação",
+      "Variar a construção das mensagens para evitar notificações repetitivas",
+      "Não confunda essa mensagem com a resposta enviada à pessoa que cadastrou a despesa",
     ],
+    categories,
+    paymentMethods: PAYMENT_METHODS,
   });
 };
 

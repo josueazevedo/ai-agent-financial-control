@@ -14,6 +14,7 @@ export class LanggraphExecutor extends AgentExecutor {
   async execute<T>(message: Message): Promise<void> {
     await this.graph.invoke({
       chatId: message.chatId,
+      username: message.user,
       messages: [message],
       datetime: new Date().toDateString(),
     });
