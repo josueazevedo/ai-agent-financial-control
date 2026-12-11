@@ -1,4 +1,5 @@
 import { Bot } from "grammy";
+import { toTelegramHTML } from "md-to-telegram";
 
 export type TelegramTextMessage = {
   chatId: number;
@@ -89,7 +90,10 @@ export class TelegramClient {
   }
 
   public async sendMessage(chatId: number, text: string): Promise<void> {
-    await this.bot.api.sendMessage(chatId, text);
+    const { text: telegramHtml } = toTelegramHTML(text);
+    await this.bot.api.sendMessage(chatId, telegramHtml, {
+      parse_mode: "HTML",
+    });
   }
 
   private async handleMessage(message: TelegramMessage): Promise<void> {

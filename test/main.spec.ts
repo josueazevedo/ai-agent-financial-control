@@ -76,6 +76,8 @@ describe("Application startup", () => {
             expect.objectContaining({ prisma }),
             expect.objectContaining({ prisma }),
             expect.objectContaining({ prisma }),
+            expect.objectContaining({ prisma }),
+            expect.objectContaining({ prisma }),
         );
         expect(start).toHaveBeenCalledTimes(1);
         const [handleMessage] = start.mock.calls[0];

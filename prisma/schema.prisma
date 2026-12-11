@@ -30,6 +30,7 @@ model User {
   createdAt DateTime   @default(now()) @map("created_at")
   updatedAt DateTime   @updatedAt @map("updated_at")
   expenses  Expense[]
+  executionHistories ExecutionHistory[]
 
   @@index([chatId])
   @@map("users")
@@ -61,4 +62,16 @@ model Expense {
   @@index([userId, date])
   @@index([categoryId])
   @@map("expenses")
+}
+
+model ExecutionHistory {
+  id        Int      @id @default(autoincrement())
+  userId    Int?
+  state     String
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  user      User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("execution_histories")
 }

@@ -26,7 +26,9 @@ export const config: ModelConfig = {
   models: [
     // https://openrouter.ai/models?fmt=cards&max_price=0&supported_parameters=response_format
     // "liquid/lfm-3-1.7b:free",
-    "nvidia/nemotron-3.5-super-vl:free",
+    // "nvidia/nemotron-3.5-super-vl:free",
+    // "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "meta/muse-ember-1.1:free",
     // "google/gemma-4-31b-it:free",
     // "google/gemma-4-26b-a4b-it:free",
   ],

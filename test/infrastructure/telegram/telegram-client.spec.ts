@@ -147,7 +147,7 @@ describe("TelegramClient", () => {
         const middleware = middlewareFor("message:text");
         await expect(middleware({ chat: { id: 123 }, message: { text: "Olá" } })).rejects.toBe(error);
         await expect(client.sendMessage(123, "Teste")).rejects.toBe(error);
-        expect(mockSendMessage).toHaveBeenCalledWith(123, "Teste");
+        expect(mockSendMessage).toHaveBeenCalledWith(123, "Teste", { parse_mode: "HTML" });
     });
 
     it("rejects updates before a message handler is configured", async () => {
@@ -162,7 +162,7 @@ describe("TelegramClient", () => {
         const client = new TelegramClient("token");
 
         await expect(client.sendMessage(123, "Teste")).resolves.toBeUndefined();
-        expect(mockSendMessage).toHaveBeenCalledWith(123, "Teste");
+        expect(mockSendMessage).toHaveBeenCalledWith(123, "Teste", { parse_mode: "HTML" });
     });
 
     it("starts long polling and stops it on request", async () => {

@@ -11,3 +11,4 @@ src/generated/prisma/
 graphify-out/
 # LangGraph API
 .langgraph_api
+coverage/

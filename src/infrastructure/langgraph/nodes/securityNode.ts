@@ -4,6 +4,7 @@ import { stopGraphExecution } from "../helpers/stopGraphExecution.ts";
 
 export function createSecurityNode(userRepository: UserRepository) {
   return async (state: GraphState): Promise<Partial<GraphState>> => {
+    console.log("Running security node");
     const input = state.messages.at(-1)!;
 
     const stop = stopGraphExecution(
@@ -24,6 +25,7 @@ export function createSecurityNode(userRepository: UserRepository) {
       isAuthenticated: true,
       username: input.user,
       userId: String(user.id),
+      displayName: user.name,
     };
   };
 }

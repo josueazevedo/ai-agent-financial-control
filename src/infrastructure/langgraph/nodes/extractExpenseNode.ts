@@ -19,11 +19,11 @@ export function createExtractExpenseNode(
   expenseRepository: ExpenseRepository,
 ) {
   return async (state: GraphState): Promise<Partial<GraphState>> => {
+    console.log("Running extractExpense node");
     const input = state.messages.at(-1)!;
 
-    const textInput =
-      input.content?.findIndex((item) => item.fileType === "text") ?? -1;
-    const textData = textInput !== -1 ? input.content?.[textInput]?.data : "";
+    const textInput = input.content?.find((item) => item.fileType === "text");
+    const textData = textInput?.data ?? "";
 
     try {
       const categories = await categoryRepository.findAll();
@@ -34,13 +34,22 @@ export function createExtractExpenseNode(
         state.datetime!,
       );
 
-      if (textInput !== -1 && input.content) {
-        input.content[textInput].data = userPrompt;
-      }
+      const promptMessage: Message = Message.createUserMessage(
+        state.chatId,
+        state.username!,
+        [
+          {
+            fileType: "text",
+            data: userPrompt,
+            mimeType: "text/plain",
+          },
+          ...(input.content?.filter((item) => item.fileType !== "text") ?? []),
+        ],
+      );
 
       const result = await llmClient.generateResponse({
         systemPrompt,
-        message: input!,
+        message: promptMessage,
         structuredOutput: extractExpenseSchema,
       });
 

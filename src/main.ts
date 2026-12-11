@@ -11,10 +11,14 @@ import { TelegramSendMessage } from "./modules/agent/adapters/out/telegram/teleg
 import { prisma } from "./infrastructure/database/prisma-client.ts";
 import { PrismaExpenseRepository } from "./modules/agent/adapters/out/prisma/prisma-expense-repository.ts";
 import { PrismaUserRepository } from "./modules/agent/adapters/out/prisma/prisma-user-repository.ts";
+import { PrismaQueryExecutor } from "./modules/agent/adapters/out/prisma/prisma-query-executor.ts";
+import { PrismaExecutionHistoryRepository } from "./modules/agent/adapters/out/prisma/prisma-execution-history-repository.ts";
 
 const userRepository = new PrismaUserRepository(prisma);
 const categoryRepository = new PrismaCategoryRepository(prisma);
 const expenseRepository = new PrismaExpenseRepository(prisma);
+const queryExecutor = new PrismaQueryExecutor(prisma);
+const historyRepository = new PrismaExecutionHistoryRepository(prisma);
 const telegramClient = new TelegramClient(process.env.TELEGRAM_BOT_TOKEN!);
 const openRouterClient = new OpenRouterClient(config);
 const messageSender = new TelegramSendMessage(telegramClient);
@@ -24,6 +28,8 @@ export const graph = financeGraph(
   userRepository,
   categoryRepository,
   expenseRepository,
+  queryExecutor,
+  historyRepository,
 );
 const langgraphExecutor = new LanggraphExecutor(graph);
 const processMessageService = new ProcessMessageService(langgraphExecutor);

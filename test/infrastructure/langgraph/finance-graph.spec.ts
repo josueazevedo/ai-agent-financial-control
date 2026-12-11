@@ -1,9 +1,11 @@
 import { jest } from "@jest/globals";
 import { financeGraph } from "../../../src/infrastructure/langgraph/graph/financeGraph.ts";
-import { extractExpenseSchema, mockCategories } from "../../../src/infrastructure/langgraph/prompts/extractExpense.ts";
+import { extractExpenseSchema } from "../../../src/infrastructure/langgraph/prompts/extractExpense.ts";
 import { IntentSchema } from "../../../src/infrastructure/langgraph/prompts/identifyIntent.ts";
 import type { CategoryRepository } from "../../../src/modules/agent/application/out/category-repository.ts";
 import type { ExpenseRepository } from "../../../src/modules/agent/application/out/expense-repository.ts";
+import type { QueryExecutor } from "../../../src/modules/agent/application/out/query-executor.ts";
+import type { ExecutionHistoryRepository } from "../../../src/modules/agent/application/out/execution-history-repository.ts";
 import type { LlmClient, LLMRequest, LLMResponse } from "../../../src/modules/agent/application/out/llm-client.ts";
 import type { MessageSender } from "../../../src/modules/agent/application/out/message-sender.ts";
 import type { UserRecord, UserRepository } from "../../../src/modules/agent/application/out/user-repository.ts";
@@ -11,6 +13,10 @@ import { Message, type ContentType } from "../../../src/modules/agent/domain/ent
 
 const chatId = "123";
 const authorizedUser = "josueazevedo";
+const mockCategories = [
+    { id: 1, name: "Alimentação" },
+    { id: 2, name: "Transporte" },
+];
 const registeredUser: UserRecord = {
     id: 1,
     name: "Josue Azevedo",
@@ -49,10 +55,19 @@ describe("financeGraph", () => {
     const expenseRepository = {
         createMany: jest.fn<ExpenseRepository["createMany"]>(),
     } as unknown as ExpenseRepository;
+    const executeQuery = jest.fn<QueryExecutor["execute"]>();
+    const queryExecutor: QueryExecutor = {
+        execute: executeQuery,
+    };
+    const historyRepository = {
+        create: jest.fn<ExecutionHistoryRepository["create"]>(),
+    } as unknown as ExecutionHistoryRepository;
 
     beforeEach(() => {
         generateResponse.mockReset();
+        executeQuery.mockReset().mockResolvedValue([]);
         execute.mockReset().mockResolvedValue(undefined);
+        historyRepository.create.mockReset().mockResolvedValue(undefined);
         userRepository.findByUsername
             .mockReset()
             .mockImplementation(async (username) => username === authorizedUser ? registeredUser : null);
@@ -69,6 +84,8 @@ describe("financeGraph", () => {
             userRepository,
             categoryRepository,
             expenseRepository,
+            queryExecutor,
+            historyRepository,
         );
         return graph.invoke({
             chatId,
@@ -153,7 +170,7 @@ describe("financeGraph", () => {
 
         const result = await runGraph(authorizedUser, [image]);
 
-        expect(generateResponse.mock.calls.map(([request]) => request.message.content)).toEqual([[image], [image]]);
+        expect(generateResponse.mock.calls.map(([request]) => request.message.content?.slice(1))).toEqual([[image], [image]]);
         expect(result).toMatchObject({ expenseExtracted: false, expenses: [], expenseMessage: message });
         expect(result.messages.at(-1)).toEqual(expectReply(message));
     });
@@ -178,19 +195,96 @@ describe("financeGraph", () => {
         expect(userRepository.updateChatId).not.toHaveBeenCalled();
     });
 
-    it("exits the expense flow for a financial query", async () => {
-        generateResponse.mockResolvedValueOnce({ success: true, structuredOutput: { intent: "data_query" } });
+    it("routes financial queries through planning without saving expenses", async () => {
+        generateResponse
+            .mockResolvedValueOnce({ success: true, structuredOutput: { intent: "data_query" } })
+            .mockResolvedValueOnce({ success: true, structuredOutput: { questions: [] } });
 
         const result = await runGraph();
 
         expect(result.intent).toBe("data_query");
-        expect(generateResponse).toHaveBeenCalledTimes(1);
-        expect(execute).not.toHaveBeenCalled();
+        expect(generateResponse).toHaveBeenCalledTimes(2);
+        expect(expenseRepository.createMany).not.toHaveBeenCalled();
+        expect(executeQuery).not.toHaveBeenCalled();
+    });
+
+    it("plans and runs dependent queries before sending the financial analysis", async () => {
+        const questions = [
+            {
+                id: 1, description: "Total de despesas", purpose: "requested", entities: ["expenses"],
+                returnValues: ["total"], filters: [], aggregations: [], groupBy: [], orderBy: [], limit: null, dependsOn: [],
+            },
+            {
+                id: 2, description: "Despesas por categoria", purpose: "context", entities: ["expenses", "categories"],
+                returnValues: ["category", "total"], filters: [], aggregations: [], groupBy: ["category"], orderBy: [], limit: null, dependsOn: ["1"],
+            },
+        ];
+        const results = [
+            { total: 125.5 },
+            { category: "Alimentação", total: 100 },
+        ];
+        const answer = Message.createAssistantMessage(chatId, [
+            { fileType: "text", mimeType: "text/plain", data: "O total foi R$ 125,50." },
+        ]);
+        generateResponse
+            .mockResolvedValueOnce({ success: true, structuredOutput: { intent: "data_query" } })
+            .mockResolvedValueOnce({ success: true, structuredOutput: { questions } })
+            .mockResolvedValueOnce({ success: true, structuredOutput: { querie: {
+                success: true, questionId: 1, description: questions[0].description,
+                sql: "SELECT SUM(amount) AS total FROM expenses WHERE date >= ?", parameters: ["2026-06-01"],
+            } } })
+            .mockResolvedValueOnce({ success: true, structuredOutput: { querie: {
+                success: true, questionId: 2, description: questions[1].description,
+                sql: "SELECT category, SUM(amount) AS total FROM expenses GROUP BY category", parameters: [],
+            } } })
+            .mockResolvedValueOnce({ success: true, message: answer });
+        executeQuery
+            .mockResolvedValueOnce([results[0]])
+            .mockResolvedValueOnce([results[1]]);
+
+        const result = await runGraph();
+
+        expect(executeQuery.mock.calls).toEqual([
+            ["SELECT SUM(amount) AS total FROM expenses WHERE date >= ?", ["2026-06-01"]],
+            ["SELECT category, SUM(amount) AS total FROM expenses GROUP BY category", []],
+        ]);
+        expect(JSON.parse(generateResponse.mock.calls[3][0].message.content![0].data!)).toMatchObject({
+            context: { queryResults: [{ questionId: 1, results: [results[0]] }] },
+        });
+        expect(result.queryResults).toEqual([
+            { questionId: 1, description: questions[0].description, results: [results[0]] },
+            { questionId: 2, description: questions[1].description, results: [results[1]] },
+        ]);
+        expect(generateResponse).toHaveBeenCalledTimes(5);
+        expect(result.messages.at(-1)).toEqual(answer);
+        expect(execute.mock.calls).toEqual([[answer]]);
+    });
+
+    it("stops after three failed attempts to execute a planned query", async () => {
+        const question = {
+            id: 1, description: "Total de despesas", purpose: "requested", entities: ["expenses"],
+            returnValues: ["total"], filters: [], aggregations: [], groupBy: [], orderBy: [], limit: null, dependsOn: [],
+        };
+        generateResponse
+            .mockResolvedValueOnce({ success: true, structuredOutput: { intent: "data_query" } })
+            .mockResolvedValueOnce({ success: true, structuredOutput: { questions: [question] } })
+            .mockResolvedValue({ success: true, structuredOutput: { querie: {
+                success: true, questionId: 1, description: question.description,
+                sql: "SELECT SUM(amount) FROM expenses", parameters: [],
+            } } });
+        executeQuery.mockRejectedValue(new Error("database unavailable"));
+
+        const result = await runGraph();
+
+        expect(executeQuery).toHaveBeenCalledTimes(3);
+        expect(generateResponse).toHaveBeenCalledTimes(5);
+        expect(result.error).toBe(retryMessage);
+        expect(result.messages.at(-1)).toEqual(expectReply(retryMessage));
     });
 
     it("asks the user to review the input when the intent is unknown", async () => {
         generateResponse.mockResolvedValueOnce({ success: true, structuredOutput: { intent: "unknown" } });
-        const message = "Não foi possível identificar a despesa com as informações enviadas. Você pode revisar os dados e tentar novamente.";
+        const message = "Ops! Não foi possível identificar sua intenção com as informações enviadas. Por favor, revise e tente novamente.";
 
         const result = await runGraph();
 

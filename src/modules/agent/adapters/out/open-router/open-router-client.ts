@@ -65,12 +65,16 @@ export class OpenRouterClient extends LlmClient {
         throw new Error("O agente não retornou uma mensagem.");
       }
 
-      return this.processResponse<T>(lastMessage, structuredResponse || null);
+      return this.processResponse<T>(
+        prompt.message.chatId ?? null,
+        lastMessage,
+        structuredResponse || null,
+      );
     } catch (error) {
       console.error("Error generating response:", error);
       return {
         success: false,
-        message: Message.createAssistantMessage(null, [
+        message: Message.createAssistantMessage(prompt.message.chatId ?? null, [
           {
             fileType: "text",
             data: "Tivemos um problema ao processar, por favor tente novamente.",
@@ -118,6 +122,7 @@ export class OpenRouterClient extends LlmClient {
   }
 
   processResponse<T>(
+    chatId: string | null,
     message: BaseMessage,
     structuredOutput?: T | null,
   ): LLMResponse<T> {
@@ -144,7 +149,7 @@ export class OpenRouterClient extends LlmClient {
       }
     });
 
-    const messageAi = Message.createAssistantMessage(null, content);
+    const messageAi = Message.createAssistantMessage(chatId, content);
 
     return {
       success: true,

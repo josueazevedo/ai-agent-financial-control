@@ -9,6 +9,8 @@ export function createSendMembersNode(
   userRepository: UserRepository,
 ) {
   return async (state: GraphState): Promise<Partial<GraphState>> => {
+    console.log("Running sendMembers node");
+
     if (!state.membersMessage) {
       return {
         actionSuccess: true,
@@ -18,7 +20,9 @@ export function createSendMembersNode(
       const allUsers = await userRepository.findAll();
       const members = new Set(
         allUsers
-          .filter((user) => user.status === "ATIVO" && user.chatId !== state.chatId)
+          .filter(
+            (user) => user.status === "ATIVO" && user.chatId !== state.chatId,
+          )
           .map((user) => user.chatId),
       );
       for (const member of members) {

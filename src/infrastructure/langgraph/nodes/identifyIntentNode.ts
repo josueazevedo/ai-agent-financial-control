@@ -6,26 +6,36 @@ import {
   getUserPromptTemplate,
   IntentSchema,
 } from "../prompts/identifyIntent.ts";
+import { Message } from "../../../modules/agent/domain/entities/message.ts";
 
 export function createIdentifyIntentNode(llmClient: LlmClient) {
   return async (state: GraphState): Promise<Partial<GraphState>> => {
+    console.log("Running identifyIntent node");
     const input = state.messages.at(-1)!;
 
-    const textInput =
-      input.content?.findIndex((item) => item.fileType === "text") ?? -1;
-    const textData = textInput !== -1 ? input.content?.[textInput]?.data : "";
+    const textInput = input.content?.find((item) => item.fileType === "text");
+    const textData = textInput?.data ?? "";
 
     try {
       const systemPrompt = getSystemPrompt();
       const userPrompt = getUserPromptTemplate(textData ?? "");
 
-      if (textInput !== -1 && input.content) {
-        input.content[textInput].data = userPrompt;
-      }
+      const promptMessage: Message = Message.createUserMessage(
+        state.chatId,
+        state.username!,
+        [
+          {
+            fileType: "text",
+            data: userPrompt,
+            mimeType: "text/plain",
+          },
+          ...(input.content?.filter((item) => item.fileType !== "text") ?? []),
+        ],
+      );
 
       const result = await llmClient.generateResponse({
         systemPrompt,
-        message: input!,
+        message: promptMessage,
         structuredOutput: IntentSchema,
       });
 
@@ -37,7 +47,7 @@ export function createIdentifyIntentNode(llmClient: LlmClient) {
 
       const stop = stopGraphExecution(
         state,
-        "Não foi possível identificar a despesa com as informações enviadas. Você pode revisar os dados e tentar novamente.",
+        "Ops! Não foi possível identificar sua intenção com as informações enviadas. Por favor, revise e tente novamente.",
       );
 
       return {

@@ -16,7 +16,9 @@ export const extractExpenseSchema = z.object({
       amount: z.number().positive().describe("Valor da despesa"),
       date: z.string().date().describe("Data da despesa"),
       description: z.string().min(1).describe("Descrição da despesa"),
-      paymentMethod: z.enum(PAYMENT_METHODS).describe("Forma de pagamento da despesa"),
+      paymentMethod: z
+        .enum(PAYMENT_METHODS)
+        .describe("Forma de pagamento da despesa"),
     }),
   ),
   message: z.string().describe("Mensagem resumida sobre as despesas extraídas"),
@@ -75,7 +77,7 @@ export const getSystemPrompt = (categories: { id: number; name: string }[]) => {
         "Normalize datas para o formato YYYY-MM-DD.",
         "Interprete expressões como hoje, ontem e anteontem considerando a data atual fornecida.",
         "Utilize a data atual quando nenhuma data for informada.",
-      "Quando a forma de pagamento não for informada, utilize 'NAO_ESPECIFICADA'.",
+        "Quando a forma de pagamento não for informada, utilize 'NAO_ESPECIFICADA'.",
         "Crie uma descrição objetiva com base nas informações disponíveis, sem adicionar fatos não mencionados.",
         "Normalize a forma de pagamento para os valores fornecidos na lista de métodos de pagamento.",
       ],
@@ -153,14 +155,3 @@ export const getUserPromptTemplate = (
     ],
   });
 };
-
-export const mockCategories: { id: number; name: string }[] = [
-  { id: 1, name: "Alimentação" },
-  { id: 2, name: "Transporte" },
-  { id: 3, name: "Saúde" },
-  { id: 4, name: "Educação" },
-  { id: 5, name: "Lazer" },
-  { id: 6, name: "Moradia" },
-  { id: 7, name: "Cuidado Pessoal" },
-  { id: 8, name: "Outros" },
-];
