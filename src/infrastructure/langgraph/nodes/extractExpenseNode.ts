@@ -1,5 +1,5 @@
 import type { LlmClient } from "../../../modules/agent/application/out/llm-client.ts";
-import type { CategoryRepository } from "../../../modules/agent/application/out/category-repository.ts";
+import type { CategoryUseCases } from "../../../modules/financial-control/application/in/category-use-cases.ts";
 import {
   Message,
   type ContentType,
@@ -11,12 +11,12 @@ import {
   getSystemPrompt,
   getUserPromptTemplate,
 } from "../prompts/extractExpense.ts";
-import type { ExpenseRepository } from "../../../modules/agent/application/out/expense-repository.ts";
+import type { ExpenseUseCases } from "../../../modules/financial-control/application/in/expense-use-cases.ts";
 
 export function createExtractExpenseNode(
   llmClient: LlmClient,
-  categoryRepository: CategoryRepository,
-  expenseRepository: ExpenseRepository,
+  categoryUseCases: CategoryUseCases,
+  expenseUseCases: ExpenseUseCases,
 ) {
   return async (state: GraphState): Promise<Partial<GraphState>> => {
     console.log("Running extractExpense node");
@@ -26,7 +26,7 @@ export function createExtractExpenseNode(
     const textData = textInput?.data ?? "";
 
     try {
-      const categories = await categoryRepository.findAll();
+      const categories = await categoryUseCases.findAll();
       const systemPrompt = getSystemPrompt(categories);
       const userPrompt = getUserPromptTemplate(
         textData ?? "",
@@ -58,7 +58,7 @@ export function createExtractExpenseNode(
       }
 
       const expenseData = result.structuredOutput;
-      await expenseRepository.createMany(
+      await expenseUseCases.createMany(
         Number(state.userId!),
         expenseData.expenses,
       );

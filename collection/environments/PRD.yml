@@ -1,0 +1,5 @@
+name: PRD
+variables:
+  - name: host
+    value: http://ai-agent-financial-control-dev.nexus.intern
+    description: ""

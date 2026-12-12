@@ -1,8 +1,8 @@
-import type { ExecutionHistoryRepository } from "../../../modules/agent/application/out/execution-history-repository.ts";
+import type { ExecutionHistoryUseCases } from "../../../modules/financial-control/application/in/execution-history-use-cases.ts";
 import type { GraphState } from "../graph/financeGraph.ts";
 
 export function createRegisterHistoryNode(
-  historyRepository: ExecutionHistoryRepository,
+  executionHistoryUseCases: ExecutionHistoryUseCases,
 ) {
   return async (state: GraphState): Promise<Partial<GraphState>> => {
     console.log("Running registerHistory node");
@@ -17,7 +17,7 @@ export function createRegisterHistoryNode(
       throw new Error("Execution state could not be serialized");
     }
 
-    await historyRepository.create({ userId, state: serializedState });
+    await executionHistoryUseCases.create({ userId, state: serializedState });
     return {};
   };
 }

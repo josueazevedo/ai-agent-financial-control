@@ -1,12 +1,12 @@
 import type { MessageSender } from "../../../modules/agent/application/out/message-sender.ts";
-import type { UserRepository } from "../../../modules/agent/application/out/user-repository.ts";
+import type { UserUseCases } from "../../../modules/financial-control/application/in/user-use-cases.ts";
 import { Message } from "../../../modules/agent/domain/entities/message.ts";
 import type { GraphState } from "../graph/financeGraph.ts";
 import { stopGraphExecution } from "../helpers/stopGraphExecution.ts";
 
 export function createSendMembersNode(
   messageSender: MessageSender,
-  userRepository: UserRepository,
+  userUseCases: UserUseCases,
 ) {
   return async (state: GraphState): Promise<Partial<GraphState>> => {
     console.log("Running sendMembers node");
@@ -17,14 +17,7 @@ export function createSendMembersNode(
       };
     }
     try {
-      const allUsers = await userRepository.findAll();
-      const members = new Set(
-        allUsers
-          .filter(
-            (user) => user.status === "ATIVO" && user.chatId !== state.chatId,
-          )
-          .map((user) => user.chatId),
-      );
+      const members = await userUseCases.activeChatIds(state.chatId);
       for (const member of members) {
         const message = Message.createSystemMessage(member, [
           {

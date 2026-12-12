@@ -1,13 +1,13 @@
 import { END, START, StateGraph } from "@langchain/langgraph";
-import type { CategoryRepository } from "../../../modules/agent/application/out/category-repository.ts";
-import type { ExpenseRepository } from "../../../modules/agent/application/out/expense-repository.ts";
+import type { CategoryUseCases } from "../../../modules/financial-control/application/in/category-use-cases.ts";
+import type { ExpenseUseCases } from "../../../modules/financial-control/application/in/expense-use-cases.ts";
 import { createSendMessageNode } from "../nodes/sendMessageNode.ts";
 import type { Message } from "../../../modules/agent/domain/entities/message.ts";
 import type { MessageSender } from "../../../modules/agent/application/out/message-sender.ts";
-import type { UserRepository } from "../../../modules/agent/application/out/user-repository.ts";
+import type { UserUseCases } from "../../../modules/financial-control/application/in/user-use-cases.ts";
 import { createIdentifyIntentNode } from "../nodes/identifyIntentNode.ts";
 import type { LlmClient } from "../../../modules/agent/application/out/llm-client.ts";
-import type { QueryExecutor } from "../../../modules/agent/application/out/query-executor.ts";
+import type { RunGeneratedQuery } from "../../../modules/agent/application/in/run-generated-query.ts";
 import { createSecurityNode } from "../nodes/securityNode.ts";
 import { z } from "zod/v4";
 import { PlannedQuestionSchema } from "../prompts/queryPlanner.ts";
@@ -17,7 +17,7 @@ import { createSendMembersNode } from "../nodes/sendMembersNode.ts";
 import { createQueryPlannerNode } from "../nodes/queryPlannerNode.ts";
 import { createQueryRunnerNode } from "../nodes/queryRunnerNode.ts";
 import { createFinancialAnalystNode } from "../nodes/financialAnalystNode.ts";
-import type { ExecutionHistoryRepository } from "../../../modules/agent/application/out/execution-history-repository.ts";
+import type { ExecutionHistoryUseCases } from "../../../modules/financial-control/application/in/execution-history-use-cases.ts";
 import { createRegisterHistoryNode } from "../nodes/registerHistoryNode.ts";
 
 const FinanceStateAnnotation = z.object({
@@ -61,34 +61,34 @@ export type GraphState = z.infer<typeof FinanceStateAnnotation>;
 export function financeGraph(
   llmClient: LlmClient,
   messageSender: MessageSender,
-  userRepository: UserRepository,
-  categoryRepository: CategoryRepository,
-  expenseRepository: ExpenseRepository,
-  queryExecutor: QueryExecutor,
-  historyRepository: ExecutionHistoryRepository,
+  userUseCases: UserUseCases,
+  categoryUseCases: CategoryUseCases,
+  expenseUseCases: ExpenseUseCases,
+  runGeneratedQuery: RunGeneratedQuery,
+  executionHistoryUseCases: ExecutionHistoryUseCases,
 ) {
   const workflow = new StateGraph({
     stateSchema: FinanceStateAnnotation,
   })
-    .addNode("security", createSecurityNode(userRepository))
+    .addNode("security", createSecurityNode(userUseCases))
     .addNode("identifyIntent", createIdentifyIntentNode(llmClient))
     .addNode(
       "extractExpense",
       createExtractExpenseNode(
         llmClient,
-        categoryRepository,
-        expenseRepository,
+        categoryUseCases,
+        expenseUseCases,
       ),
     )
     .addNode("queryPlanner", createQueryPlannerNode(llmClient))
-    .addNode("queryRunner", createQueryRunnerNode(llmClient, queryExecutor))
+    .addNode("queryRunner", createQueryRunnerNode(llmClient, runGeneratedQuery))
     .addNode("messageSender", createSendMessageNode(messageSender))
     .addNode("financialAnalyst", createFinancialAnalystNode(llmClient))
     .addNode(
       "sendMembers",
-      createSendMembersNode(messageSender, userRepository),
+      createSendMembersNode(messageSender, userUseCases),
     )
-    .addNode("registerHistory", createRegisterHistoryNode(historyRepository))
+    .addNode("registerHistory", createRegisterHistoryNode(executionHistoryUseCases))
     .addEdge(START, "security")
     .addConditionalEdges("security", securityValidation, {
       identifyIntent: "identifyIntent",

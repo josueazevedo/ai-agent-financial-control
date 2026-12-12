@@ -1,8 +1,8 @@
 import type { GraphState } from "../graph/financeGraph.ts";
-import type { UserRepository } from "../../../modules/agent/application/out/user-repository.ts";
+import type { UserUseCases } from "../../../modules/financial-control/application/in/user-use-cases.ts";
 import { stopGraphExecution } from "../helpers/stopGraphExecution.ts";
 
-export function createSecurityNode(userRepository: UserRepository) {
+export function createSecurityNode(userUseCases: UserUseCases) {
   return async (state: GraphState): Promise<Partial<GraphState>> => {
     console.log("Running security node");
     const input = state.messages.at(-1)!;
@@ -12,15 +12,17 @@ export function createSecurityNode(userRepository: UserRepository) {
       "Você não tem permissão para acessar este recurso.",
     );
 
-    const user = await userRepository.findByUsername(input.user);
+    const user = await userUseCases.authenticateTelegramUser(
+      input.user,
+      input.chatId,
+    );
 
-    if (!user || user.status !== "ATIVO") {
+    if (!user) {
       return {
         ...stop,
         isAuthenticated: false,
       };
     }
-    await userRepository.updateChatId(user.id, input.chatId);
     return {
       isAuthenticated: true,
       username: input.user,

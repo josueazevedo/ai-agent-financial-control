@@ -21,6 +21,7 @@ RUN npm test
 FROM node:24-bookworm-slim AS runtime
 ENV NODE_ENV=production \
     PORT=3000 \
+    HOST=0.0.0.0 \
     DATABASE_URL="file:/app/data/dev.db"
 
 WORKDIR /app

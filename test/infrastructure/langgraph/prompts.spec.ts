@@ -8,7 +8,7 @@ import {
     getUserPromptTemplate as getIntentUserPrompt,
     IntentSchema,
 } from "../../../src/infrastructure/langgraph/prompts/identifyIntent.ts";
-import { PAYMENT_METHODS } from "../../../src/modules/agent/domain/value-object/payment-method.ts";
+import { PAYMENT_METHODS } from "../../../src/modules/financial-control/domain/value-object/payment-method.ts";
 
 describe("Intent prompt and schema", () => {
     it("serializes the user's text and describes the three intent categories", () => {

@@ -1,6 +1,6 @@
 import type { GraphState } from "../graph/financeGraph.ts";
 import type { LlmClient } from "../../../modules/agent/application/out/llm-client.ts";
-import type { QueryExecutor } from "../../../modules/agent/application/out/query-executor.ts";
+import type { RunGeneratedQuery } from "../../../modules/agent/application/in/run-generated-query.ts";
 import { stopGraphExecution } from "../helpers/stopGraphExecution.ts";
 import {
   GeneratedQuerySchema,
@@ -11,7 +11,7 @@ import { Message } from "../../../modules/agent/domain/entities/message.ts";
 
 export function createQueryRunnerNode(
   llmClient: LlmClient,
-  queryExecutor: QueryExecutor,
+  runGeneratedQuery: RunGeneratedQuery,
 ) {
   return async (state: GraphState): Promise<Partial<GraphState>> => {
     console.log("Running query runner node");
@@ -68,7 +68,7 @@ export function createQueryRunnerNode(
           );
         }
 
-        const results = await queryExecutor.execute(
+        const results = await runGeneratedQuery.execute(
           generatedQuery.sql,
           generatedQuery.parameters,
         );

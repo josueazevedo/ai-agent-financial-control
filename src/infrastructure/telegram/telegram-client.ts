@@ -90,7 +90,9 @@ export class TelegramClient {
   }
 
   public async sendMessage(chatId: number, text: string): Promise<void> {
-    const { text: telegramHtml } = toTelegramHTML(text);
+    const { text: telegramHtml } = toTelegramHTML(text.replace(/\$/g, "\\$"), {
+      math: "raw",
+    });
     await this.bot.api.sendMessage(chatId, telegramHtml, {
       parse_mode: "HTML",
     });

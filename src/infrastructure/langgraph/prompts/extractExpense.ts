@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { PAYMENT_METHODS } from "../../../modules/agent/domain/value-object/payment-method.ts";
+import { PAYMENT_METHODS } from "../../../modules/financial-control/domain/value-object/payment-method.ts";
 
 export const extractExpenseSchema = z.object({
   success: z

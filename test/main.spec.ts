@@ -73,11 +73,11 @@ describe("Application startup", () => {
         expect(compileGraph).toHaveBeenCalledWith(
             createOpenRouterClient.mock.instances[0],
             expect.objectContaining({ execute: expect.any(Function) }),
-            expect.objectContaining({ prisma }),
-            expect.objectContaining({ prisma }),
-            expect.objectContaining({ prisma }),
-            expect.objectContaining({ prisma }),
-            expect.objectContaining({ prisma }),
+            expect.objectContaining({ authenticateTelegramUser: expect.any(Function) }),
+            expect.objectContaining({ findAll: expect.any(Function) }),
+            expect.objectContaining({ createMany: expect.any(Function) }),
+            expect.objectContaining({ execute: expect.any(Function) }),
+            expect.objectContaining({ create: expect.any(Function) }),
         );
         expect(start).toHaveBeenCalledTimes(1);
         const [handleMessage] = start.mock.calls[0];

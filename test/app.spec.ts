@@ -1,10 +1,25 @@
 import { createApp } from "../src/app.ts";
+import type { ApiUseCases } from "../src/modules/api/adapters/in/http/api-http-adapter.ts";
+
+const emptyCrud = {
+    findAll: async () => [],
+    findById: async () => null,
+    create: async (record: unknown) => record,
+    update: async (_id: number, record: unknown) => record,
+    delete: async () => {},
+};
+const records = {
+    users: emptyCrud,
+    categories: emptyCrud,
+    expenses: emptyCrud,
+    executionHistories: emptyCrud,
+} as unknown as ApiUseCases;
 
 describe("API", () => {
     let app: ReturnType<typeof createApp>;
 
     beforeEach(() => {
-        app = createApp();
+        app = createApp(records);
         app.log.level = "silent";
     });
 
