@@ -20,7 +20,9 @@ import { ExpenseService } from "./modules/financial-control/application/services
 import { UserService } from "./modules/financial-control/application/services/user-service.ts";
 
 const userUseCases = new UserService(new PrismaUserRepository(prisma));
-const categoryUseCases = new CategoryService(new PrismaCategoryRepository(prisma));
+const categoryUseCases = new CategoryService(
+  new PrismaCategoryRepository(prisma),
+);
 const expenseUseCases = new ExpenseService(new PrismaExpenseRepository(prisma));
 const queryExecutor = new PrismaQueryExecutor(prisma);
 const runGeneratedQuery = new RunGeneratedQueryService(queryExecutor);
@@ -66,7 +68,7 @@ export async function startApplication(): Promise<void> {
       throw new Error("PORT must be an integer between 1 and 65535");
     }
 
-    const host = process.env.HOST ?? "127.0.0.1";
+    const host = process.env.HOST ?? "0.0.0.0";
     if (!host.trim()) {
       throw new Error("HOST must not be empty");
     }

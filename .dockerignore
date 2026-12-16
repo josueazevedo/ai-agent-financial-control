@@ -1,0 +1,12 @@
+.git
+**/.env
+**/.env.*
+.langgraph_api
+node_modules
+coverage
+dist
+graphify-out
+src/generated/prisma
+data
+**/*.db
+**/*.db-*

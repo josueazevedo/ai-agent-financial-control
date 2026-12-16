@@ -64,7 +64,7 @@ describe("Application startup", () => {
     it("uses the default address and connects incoming Telegram messages to the graph", async () => {
         await launchApplication();
 
-        expect(listen).toHaveBeenCalledWith({ port: 3000, host: "127.0.0.1" });
+        expect(listen).toHaveBeenCalledWith({ port: 3000, host: "0.0.0.0" });
         expect(createTelegramClient).toHaveBeenCalledWith("test-token");
         expect(createOpenRouterClient).toHaveBeenCalledWith(expect.objectContaining({
             apiKey: "test-api-key",

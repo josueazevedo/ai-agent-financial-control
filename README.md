@@ -38,8 +38,7 @@ npm run dev
 
 A execução com `npm run dev` ou `npm start` carrega automaticamente o arquivo `.env` na raiz do projeto, se existir. Variáveis já definidas no ambiente têm prioridade sobre as do arquivo.
 
-A API escuta em `127.0.0.1:3000` por padrão. Configure as variáveis de ambiente `HOST` e `PORT` para alterar o endereço e a porta; por exemplo, `HOST=0.0.0.0 npm run dev` disponibiliza a API em outras interfaces de rede.
-O `Containerfile` define `HOST=0.0.0.0` para permitir que a plataforma de deploy acesse o servidor.
+A API escuta em `0.0.0.0:3000` por padrão. Configure as variáveis de ambiente `HOST` e `PORT` para alterar o endereço e a porta.
 
 ```bash
 curl http://127.0.0.1:3000/health
@@ -63,7 +62,7 @@ Os exemplos `curl` para todas as chamadas estão em [docs/api-curls.md](docs/api
 
 ## Banco de dados
 
-O Prisma está configurado para usar SQLite em `prisma/dev.db`. `DATABASE_URL` pode ser ajustada no `.env`; o exemplo já aponta para esse arquivo. O schema contém `users`, `categories`, `expenses` e `execution_histories`, com status e métodos de pagamento enumerados e relações entre tabelas. A coluna `expenses.amount` armazena centavos como inteiro para manter a precisão; os contratos recebem o valor decimal com até duas casas.
+O Prisma usa SQLite em `prisma/dev.db` no ambiente local e em `/app/data/dev.db` no contêiner. Para usar outro arquivo, defina `DATABASE_URL` com uma URL `file:`. O schema contém `users`, `categories`, `expenses` e `execution_histories`, com status e métodos de pagamento enumerados e relações entre tabelas. A coluna `expenses.amount` armazena centavos como inteiro para manter a precisão. Os contratos recebem o valor decimal com até duas casas.
 
 Os casos de uso e portas de saída do financeiro ficam em `src/modules/financial-control`; a API e o agente chamam esses casos de uso, que acessam os repositórios. As rotas HTTP ficam isoladas em `src/modules/api`. `username` é opcional e único; `chatId` não é único, e a busca por chat retorna todos os usuários associados, permitindo conversas compartilhadas. O client fica disponível em `src/infrastructure/database/prisma-client.ts`.
 

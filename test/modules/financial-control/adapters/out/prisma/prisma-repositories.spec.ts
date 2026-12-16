@@ -18,12 +18,12 @@ describe("Prisma repositories", () => {
 
     beforeAll(async () => {
         directory = mkdtempSync(join(tmpdir(), "financial-control-repositories-"));
-        const databaseUrl = pathToFileURL(join(directory, "repositories.db")).href;
-        const env = { ...process.env, DATABASE_URL: databaseUrl };
+        const quotedDatabaseUrl = `"${pathToFileURL(join(directory, "repositories.db")).href}"`;
+        const env = { ...process.env, DATABASE_URL: quotedDatabaseUrl };
         const prismaCli = join(process.cwd(), "node_modules/prisma/build/index.js");
         execFileSync(process.execPath, [prismaCli, "migrate", "deploy"], { cwd: process.cwd(), env });
         execFileSync(process.execPath, [prismaCli, "db", "seed"], { cwd: process.cwd(), env });
-        process.env.DATABASE_URL = databaseUrl;
+        process.env.DATABASE_URL = quotedDatabaseUrl;
         ({ prisma } = await import("../../../../../../src/infrastructure/database/prisma-client.ts"));
         await prisma.$connect();
         users = new PrismaUserRepository(prisma);
