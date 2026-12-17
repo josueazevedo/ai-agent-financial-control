@@ -1,95 +1,168 @@
 # AI Agent Financial Control
 
-Base em Node.js e TypeScript para um assistente com arquitetura hexagonal e uma API Fastify.
+Projeto de estudo sobre **agentes de IA com LangGraph e TypeScript**. Desenvolvi um assistente no Telegram que registra despesas a partir de mensagens ou fotos de comprovantes e responde a perguntas em linguagem natural sobre gastos armazenados em SQLite.
 
-## Integração com Telegram
+Usei o controle de despesas para estudar como ligar as decisões de um modelo de linguagem às operações de uma aplicação. Na prática, trabalhei com roteamento por intenção, extração de dados com saída estruturada e planejamento de consultas em que um resultado pode alimentar a etapa seguinte.
 
-Crie um bot com o [BotFather](https://core.telegram.org/bots#how-do-i-create-a-bot) e configure `TELEGRAM_BOT_TOKEN` no ambiente. Não compartilhe o token nem versione o arquivo `.env`.
+## Demonstração
 
-O cliente recebe mensagens de texto, fotos, arquivos de áudio e mensagens de voz por long polling e permite enviar respostas de texto. Ele é reutilizável e não é iniciado automaticamente por `src/main.ts`. Por exemplo, em um ponto de entrada TypeScript:
+| O que enviar ao bot | O que o fluxo faz |
+| --- | --- |
+| “Gastei R$ 42,90 no almoço hoje e paguei no Pix.” | Extrai o valor, a data, a descrição, a categoria e o método de pagamento. Salva a despesa e envia uma confirmação no Telegram. |
+| Uma foto de um comprovante, com legenda opcional. | Encaminha a imagem ao modelo para extrair os dados do lançamento. |
+| “Quanto foi gasto com alimentação este mês?” | Planeja a consulta por categoria e período, lê os dados do SQLite e responde com base no resultado. |
+| “Compare os gastos com alimentação deste mês com os do mês passado.” | Pode desdobrar o pedido em consultas para os dois períodos e reunir os resultados em uma resposta. |
 
-```ts
-import { TelegramClient } from "./infrastructure/telegram/telegram-client.ts";
+## Como o agente funciona
 
-const token = process.env.TELEGRAM_BOT_TOKEN;
-if (!token) {
-  throw new Error("TELEGRAM_BOT_TOKEN não configurado");
-}
+Cada mensagem recebida por *long polling* no Telegram inicia uma execução do grafo. O `StateGraph` usa um esquema Zod para descrever o estado compartilhado, que reúne a identificação do remetente, a intenção, as despesas extraídas, o plano de consulta e os resultados obtidos. As arestas condicionais escolhem o próximo nó a partir desse estado. [Implementação do grafo](src/infrastructure/langgraph/graph/financeGraph.ts) · [Graph API do LangGraph](https://docs.langchain.com/oss/javascript/langgraph/graph-api)
 
-const client = new TelegramClient(token);
-await client.start(async (message) => {
-  await client.sendMessage(message.chatId, "Teste");
-});
+```mermaid
+flowchart TD
+    Start["Mensagem do Telegram"] --> Access["Validar usuário ativo"]
+    Access -->|Autorizado| Intent["Classificar intenção"]
+    Access -->|Acesso recusado| Reply["Responder no Telegram"]
+    Intent -->|Registro de despesa| Expense["Extrair e registrar despesas"]
+    Intent -->|Consulta de gastos| Plan["Planejar consultas"]
+    Intent -->|Intenção desconhecida| Reply
+    Expense --> Reply
+    Plan --> Query["Gerar SQL e consultar o SQLite"]
+    Plan -->|Falha no planejamento| Reply
+    Query -->|Próxima consulta| Query
+    Query -->|Plano concluído| Analyze["Interpretar resultados"]
+    Query -->|Falha na consulta| Reply
+    Analyze --> Reply
+    Reply -->|Com aviso aos membros| Notify["Notificar outros chats ativos"]
+    Reply -->|Sem aviso| History["Salvar histórico da execução"]
+    Notify --> History
 ```
 
-O handler recebe `type: "text"` e `text` para texto. Para mídias, recebe `type` (`"image"`, `"audio"` ou `"voice"`), `fileId`, `contentFile` (uma string em base64, sem prefixo de data URL) e a legenda opcional (`caption`); para fotos, o ID corresponde à maior versão enviada pelo Telegram. O download acontece antes de chamar o handler e está sujeito ao limite da API do Telegram (20 MB). O cliente não interpreta imagens nem transcreve áudio. Fotos enviadas como documentos não são processadas.
+### Registro de despesas
 
-Para carregar um arquivo `.env` com Node.js, use `node --env-file=.env <ponto-de-entrada.ts>`. `start()` permanece em execução até `stop()` ser chamado; erros do processamento ou da API são propagados. O long polling desativa qualquer webhook configurado no mesmo bot. Outros tipos de mensagem não são processados.
+O nó `extractExpense` carrega as categorias cadastradas e pede ao modelo uma saída estruturada com os dados de uma ou mais despesas. A aplicação vincula os lançamentos ao usuário identificado no início do fluxo e usa o serviço de despesas para gravá-los. Se a extração gerar um aviso aos membros, o grafo pode enviá-lo aos demais chats ativos após responder ao remetente.
+
+### Consulta de gastos
+
+O `queryPlanner` transforma a pergunta em um plano de até cinco consultas. A cada passo, o `queryRunner` fornece ao modelo os resultados já disponíveis e recebe uma instrução SQL com seus parâmetros. O adaptador Prisma aceita uma única instrução `SELECT` e confere se a quantidade de parâmetros corresponde aos marcadores da consulta. Ao concluir o plano, o `financialAnalyst` usa os resultados para gerar a resposta em português.
+
+### Acesso e histórico
+
+Antes da primeira chamada ao modelo, o bot verifica se o `username` do remetente corresponde a um usuário ativo. O plano de consulta abrange a base compartilhada por padrão e inclui filtros por pessoa quando o pedido indica alguém. Ao encerrar o fluxo, `registerHistory` salva o estado serializado da execução, que pode incluir mensagens, fotos e resultados de consultas. Uma recusa de acesso gera histórico com `userId` nulo.
+
+## Arquitetura e tecnologias
+
+O projeto segue a arquitetura hexagonal. Telegram e HTTP entram por adaptadores distintos. Os serviços financeiros dependem de portas de repositório, e os nós do grafo recebem os casos de uso e as portas para o modelo, a execução de consultas e o envio de mensagens. A composição dessas dependências acontece no [ponto de entrada da aplicação](src/main.ts).
+
+| Parte | Implementação | Onde explorar |
+| --- | --- | --- |
+| Orquestração | LangGraph define os nós, o estado e as transições. | [Grafo, nós e prompts](src/infrastructure/langgraph/) |
+| Modelo de linguagem | LangChain usa `ChatOpenAI` com a API do OpenRouter. Classificação, extração, planejamento e geração de SQL usam saídas estruturadas descritas com Zod. | [Adaptador OpenRouter](src/modules/agent/adapters/out/open-router/open-router-client.ts) |
+| Entrada e saída de mensagens | grammY recebe atualizações do Telegram. As respostas são convertidas para HTML antes do envio pelo bot. | [Cliente Telegram](src/infrastructure/telegram/telegram-client.ts) |
+| Regras de negócio | Serviços de aplicação implementam os casos de uso de usuários, categorias, despesas e histórico. | [Módulo financeiro](src/modules/financial-control/) |
+| Persistência | Prisma com SQLite armazena os registros e executa as consultas do agente. | [Schema do banco](prisma/schema.prisma) |
+| API | Fastify oferece rotas para administrar os registros financeiros e consultar o histórico. | [Módulo HTTP](src/modules/api/) |
+
+Os valores das despesas são armazenados em centavos inteiros. Na API, `amount` representa o valor em reais, aceita até duas casas decimais e é retornado como string com duas casas.
 
 ## Executar localmente
 
-Use Node.js 24.12 ou superior.
+Use **Node.js 24.12.0 ou superior** e npm. Para testar o bot, crie um bot de desenvolvimento com o BotFather e uma chave de API no OpenRouter. [Criar um bot no Telegram](https://core.telegram.org/bots/tutorial#obtain-your-bot-token) · [Guia do OpenRouter](https://openrouter.ai/docs/quickstart)
+
+### 1. Instalar as dependências
 
 ```bash
+git clone https://github.com/josueazevedo/ai-agent-financial-control.git
+cd ai-agent-financial-control
 npm ci
 cp .env.example .env
+```
+
+### 2. Configurar o ambiente
+
+Edite o `.env` a partir do [arquivo de exemplo](.env.example). Mantenha os tokens nesse arquivo local e use dados fictícios na demonstração. As rotas HTTP estão disponíveis sem autenticação, e o histórico pode conter conteúdo das mensagens.
+
+| Variável | Valor para a execução local |
+| --- | --- |
+| `TELEGRAM_BOT_TOKEN` | Token do bot criado no BotFather. |
+| `OPENROUTER_API_KEY` | Chave de API do OpenRouter. |
+| `LLM_MODEL` | ID de um modelo com suporte a saídas estruturadas. Para a demonstração com comprovantes, escolha um modelo que também aceite imagens. |
+| `HOST` | Defina `127.0.0.1` para limitar a API à sua máquina. O padrão da aplicação é `0.0.0.0`. |
+| `PORT` | `3000` por padrão. |
+| `DATABASE_URL` | Opcional. Deixe em branco para usar `file:./prisma/dev.db` ou informe outra URL `file:`. |
+
+Consulte quais modelos aceitam respostas por JSON Schema na [documentação de saídas estruturadas do OpenRouter](https://openrouter.ai/docs/guides/features/structured-outputs).
+
+> Atualmente, uso este projeto no meu dia a dia para controlar despesas, dentro da cota gratuita do OpenRouter.
+
+### 3. Preparar o banco e iniciar a aplicação
+
+```bash
+npm run prisma:generate
+npm run prisma:migrate:deploy
+npm run prisma:seed
 npm run dev
 ```
 
-A execução com `npm run dev` ou `npm start` carrega automaticamente o arquivo `.env` na raiz do projeto, se existir. Variáveis já definidas no ambiente têm prioridade sobre as do arquivo.
+As migrations criam as tabelas, e o seed cadastra as 16 categorias usadas no registro de despesas. O comando de desenvolvimento carrega o `.env`, inicia a API e coloca o bot em escuta.
 
-A API escuta em `0.0.0.0:3000` por padrão. Configure as variáveis de ambiente `HOST` e `PORT` para alterar o endereço e a porta.
+Em outro terminal, verifique a API.
 
 ```bash
-curl http://127.0.0.1:3000/health
+curl -fsS http://127.0.0.1:3000/health
 ```
 
-O endpoint retorna `{"status":"ok"}`. Por enquanto, a API não expõe processamento de mensagens.
+```json
+{"status":"ok"}
+```
+
+### 4. Autorizar uma conta e testar o bot
+
+Na primeira execução, cadastre um usuário ativo com o nome de usuário exato da sua conta do Telegram, sem o `@`. Substitua `seu_usuario` no exemplo. O campo `chatId` é obrigatório no cadastro e pode começar com `pendente` neste teste com uma conta. O bot atualiza esse valor ao receber uma mensagem autorizada.
+
+```bash
+curl -i -X POST http://127.0.0.1:3000/users \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Pessoa de Teste","username":"seu_usuario","chatId":"pendente","status":"ATIVO"}'
+```
+
+Abra uma conversa privada com o bot. Envie primeiro uma mensagem de registro e, depois da confirmação, uma pergunta sobre o gasto. Você pode usar as mensagens da [demonstração](#demonstração). Para inspecionar a despesa e os estados registrados, consulte a API.
+
+```bash
+curl -fsS http://127.0.0.1:3000/expenses
+curl -fsS http://127.0.0.1:3000/execution-histories
+```
+
+### Inspecionar o grafo no LangSmith Studio
+
+O projeto expõe o grafo `ai-financial-control` no manifesto da CLI do LangGraph. Com o banco preparado e a chave `LANGSMITH_API_KEY` configurada no `.env`, execute o script abaixo e abra a URL do Studio exibida no terminal. [Manifesto do grafo](langgraph.json) · [Configuração do servidor local do LangGraph](https://docs.langchain.com/oss/javascript/langgraph/local-server)
+
+```bash
+npm run langgraph:serve
+```
 
 ## API REST
 
-As rotas abaixo não exigem autenticação. Todas as coleções aceitam `GET` para listar e `POST` para criar; os recursos individuais aceitam `GET /{id}`, `PATCH /{id}` e `DELETE /{id}`.
-Os exemplos `curl` para todas as chamadas estão em [docs/api-curls.md](docs/api-curls.md).
+| Rota | Recurso | Campos de criação |
+| --- | --- | --- |
+| `GET /health` | Estado da API | — |
+| `/users` | Usuários | `name`, `chatId`, `username` e `status`. Os dois últimos são opcionais na API. |
+| `/categories` | Categorias | `name` |
+| `/expenses` | Despesas | `userId`, `categoryId`, `amount`, `date`, `description` e `paymentMethod` |
+| `/execution-histories` | Históricos do grafo | `userId` e `state`. O identificador do usuário aceita `null`. |
 
-| Recurso               | Caminho                | Campos de criação                                                        |
-| --------------------- | ---------------------- | ------------------------------------------------------------------------ |
-| Usuários              | `/users`               | `name`, `chatId`, `username?`, `status?`                                 |
-| Categorias            | `/categories`          | `name`                                                                   |
-| Despesas              | `/expenses`            | `userId`, `categoryId`, `amount`, `date`, `description`, `paymentMethod` |
-| Histórico de execução | `/execution-histories` | `userId` (pode ser `null`), `state`                                      |
+As quatro coleções aceitam `GET` para listar e `POST` para criar. Acrescente `/{id}` ao caminho da coleção para ler, atualizar ou excluir um registro com `GET`, `PATCH` ou `DELETE`. A criação retorna `201 Created` com o cabeçalho `Location`.
 
-`PATCH` recebe ao menos um campo editável do recurso. `amount` usa o valor decimal em reais, aceita até duas casas decimais e é retornado como string com duas casas para preservar a precisão. Os métodos de pagamento válidos são `NAO_ESPECIFICADA`, `DINHEIRO`, `CARTAO_CREDITO`, `CARTAO_DEBITO`, `PIX` e `VALE_REFEICAO`. IDs inexistentes retornam `404`; conflitos de unicidade e integridade referencial retornam `409`.
+Os métodos de pagamento aceitos em `paymentMethod` são `NAO_ESPECIFICADA`, `DINHEIRO`, `CARTAO_CREDITO`, `CARTAO_DEBITO`, `PIX` e `VALE_REFEICAO`. Para testar as operações localmente, exporte `BASE_URL=http://127.0.0.1:3000` no terminal. [Exemplos de chamadas com curl](docs/api-curls.md)
 
-## Banco de dados
+## Testes, build e distribuição
 
-O Prisma usa SQLite em `prisma/dev.db` no ambiente local e em `/app/data/dev.db` no contêiner. Para usar outro arquivo, defina `DATABASE_URL` com uma URL `file:`. O schema contém `users`, `categories`, `expenses` e `execution_histories`, com status e métodos de pagamento enumerados e relações entre tabelas. A coluna `expenses.amount` armazena centavos como inteiro para manter a precisão. Os contratos recebem o valor decimal com até duas casas.
-
-Os casos de uso e portas de saída do financeiro ficam em `src/modules/financial-control`; a API e o agente chamam esses casos de uso, que acessam os repositórios. As rotas HTTP ficam isoladas em `src/modules/api`. `username` é opcional e único; `chatId` não é único, e a busca por chat retorna todos os usuários associados, permitindo conversas compartilhadas. O client fica disponível em `src/infrastructure/database/prisma-client.ts`.
-
-Use `npm run prisma:migrate -- --name init` para criar e aplicar a migration inicial e `npm run prisma:seed` para popular as oito categorias com os IDs usados pela extração. `npm run dev`, `npm run build` e `npm test` geram o Prisma Client automaticamente. O LangGraph orquestra os prompts e chama casos de uso para autenticação, leitura de categorias, persistência de despesas e histórico. Nas consultas financeiras, o LLM gera SQL parametrizado dinamicamente; o caso de uso encaminha SQL e parâmetros ao adapter Prisma, que restringe a execução a consultas `SELECT`.
+A suíte Jest exercita os caminhos de registro e consulta no grafo, os adaptadores de integração, os repositórios e os contratos HTTP.
 
 ```bash
 npm test
 npm run build
-npm start
 ```
 
-## Arquitetura
+Com o servidor de desenvolvimento encerrado, inicie a versão compilada com `npm start`.
 
-| Caminho                          | Responsabilidade                                                   |
-| -------------------------------- | ------------------------------------------------------------------ |
-| `src/app.ts`                     | Cria a aplicação Fastify e configura o tratamento de erros.        |
-| `src/main.ts`                    | Lê a configuração e inicia o servidor HTTP.                        |
-| `src/modules/api/`               | Adapters HTTP de entrada para `/health` e a API REST.              |
-| `src/modules/financial-control/` | Casos de uso, portas de saída, domínio financeiro e adapters Prisma. |
-| `src/modules/agent/`             | Casos de uso do agente, domínio e adapters de LLM, Telegram e consultas. |
-| `src/infrastructure/langgraph/` | Orquestração LangGraph, nós e prompts do fluxo do agente.            |
-| `src/infrastructure/telegram/`   | Implementa o cliente Telegram.                                     |
-
-Os adapters de entrada chamam os casos de uso. A composição em `src/main.ts` injeta as implementações das portas de saída nos serviços de aplicação.
-
-[API de grafos do LangGraph](https://docs.langchain.com/oss/javascript/langgraph/graph-api) · [Esquemas de estado, entrada e saída](https://docs.langchain.com/oss/javascript/langgraph/graph-api-state) · [Integração ChatOpenAI](https://docs.langchain.com/oss/javascript/integrations/chat/openai)
-
-pm2 start npm --name "ci-frontend" -- run dev -- --host 0.0.0.0
-
-pm2 start ./dist/main.js --name ci-backend
+O Dockerfile tem estágios para compilação, testes e execução. A imagem aplica as migrations na inicialização e usa `/app/data/dev.db` como banco padrão. O workflow do GitHub Actions configura a compilação da imagem em pull requests e a publicação no GHCR, para AMD64 e ARM64, em pushes para `main`. [Dockerfile](Dockerfile) · [Workflow de CI](.github/workflows/ci.yml)
